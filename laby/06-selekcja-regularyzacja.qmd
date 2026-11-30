@@ -1,34 +1,28 @@
 ---
-title: "Czy do przewidywania salda potrzebujemy i Limit, i Rating?"
+title: "Które z dziesięciu cech warto zachować?"
 subtitle: "komputerowe i tablicowe"
 ---
 
 ## Przed zajęciami
 
-1. Limit klienta wynosi 4000 USD. Jak musi zmienić się współczynnik przy limicie, żeby po wpisaniu 4 (w tysiącach USD) model dał tę samą predykcję?
-2. Dwie oceny tego samego klienta są prawie idealnie skorelowane. Czy model może dobrze przewidywać saldo, choć trudno określić osobny wkład każdej oceny?
-3. Z których obserwacji obliczysz średnią i odchylenie standardowe cechy podczas jednego kroku walidacji krzyżowej?
+1. Do modelu liniowego dopisujesz jedną cechę i ponownie dopasowujesz go metodą najmniejszych kwadratów. Czy RSS na tych samych obserwacjach może wzrosnąć?
+2. Skąd w pięciokrotnej walidacji krzyżowej bierze się przewidywanie dla danej obserwacji?
+3. Ile podzbiorów można utworzyć z dziesięciu cech, jeśli dopuszczamy również model z samym wyrazem wolnym?
 
 ::: {.callout-note collapse="true" title="Odpowiedzi"}
-1. Współczynnik musi wzrosnąć tysiąckrotnie, aby jego iloczyn z limitem pozostał taki sam. Zmieni się więc także wkład współczynnika do kary ridge.
-2. Tak. Różne pary współczynników mogą dawać podobne sumy ważone dla obserwowanych klientów.
-3. Z części uczącej tego podziału. Tymi samymi wartościami standaryzujemy następnie obserwacje walidacyjne.
+1. Dotychczasowe współczynniki wraz z zerem przy nowej cesze dają poprzedni RSS. Minimum w większym modelu może więc tylko zmaleć lub pozostać bez zmian.
+2. Z modelu dopasowanego na pozostałych czterech częściach próby, kiedy ta obserwacja znalazła się w części walidacyjnej.
+3. Każdą cechę możemy włączyć albo pominąć, co daje $2^{10}=1024$ modele.
 :::
 
-W książce przeczytaj fragment o skali cech w sekcji
-[Regresja grzbietowa](https://rodakt.github.io/MAD_book/2-modele-liniowe/07-selekcja-regularyzacja.html#sec-ridge)
-oraz początek sekcji
-[Dobór regularyzacji i porównanie metod](https://rodakt.github.io/MAD_book/2-modele-liniowe/07-selekcja-regularyzacja.html#sec-regularyzacja-praktyka).
+W książce przeczytaj sekcje [Selekcja podzbioru predyktorów](https://rodakt.github.io/MAD_book/2-modele-liniowe/07-selekcja-regularyzacja.html#sec-selekcja-podzbiorow) i [Kryteria wyboru modelu](https://rodakt.github.io/MAD_book/2-modele-liniowe/07-selekcja-regularyzacja.html#sec-kryteria-selekcji).
 
 ## Przebieg zajęć
 
-1. **Limit i ocena kredytowa** (15 minut). Sprawdź, jak po dodaniu oceny zmienia się współczynnik przy limicie i o ile dolarów zmieniają się predykcje dla tych samych klientów.
-2. **Skala cech** (15 minut). Zmień jednostkę limitu i porównaj predykcje ridge. Powtórz doświadczenie po standaryzacji.
-3. **Ścieżki współczynników** (20 minut). Dodaj dochód i status studenta. Prześledź, jak ridge i LASSO rozdzielają współczynniki między cztery cechy przy rosnącej karze.
-4. **Wybór przez walidację krzyżową** (30 minut). Porównaj trzy zestawy cech w OLS oraz dobierz karę dla ridge i LASSO. Zapisz wybór przed oceną na próbie testowej.
-5. **Ocena i interpretacja** (10 minut). Podaj błąd testowy w dolarach i wróć do pytania o przydatność limitu i oceny kredytowej.
-
-Dla chętnych: sprawdź, jak zmienia się wybór kary LASSO według reguły 1 SE.
+1. **Ile daje czwarta cecha?** (20 minut). W symulacji znamy trzy cechy, od których zależy średnia odpowiedź. Dodaj cechę szumową i sprawdź, czy poprawa dopasowania pokrywa karę BIC.
+2. **Czwarta cecha na nowych obserwacjach** (20 minut). Porównaj tę samą parę modeli na wspólnych podziałach CV. Wskaż, na których obserwacjach obliczasz reszty dla BIC, a na których błędy dla CV.
+3. **Wybór spośród 1024 modeli** (30 minut). Oceń każdy podzbiór oboma kryteriami. Zapisz oba wybory i porównaj je ze znanym zbiorem cech.
+4. **Próba testowa** (20 minut). Porównaj MSE wybranych modeli i modelu z trzema właściwymi cechami na dużej, niezależnej próbie. Jak duże znaczenie dla predykcji miały różnice w składzie modeli?
 
 [Otwórz notebook w Colabie](https://colab.research.google.com/github/rodakt/MAD/blob/2026-27/laby/notebooki/06-selekcja-regularyzacja.ipynb){.btn .btn-primary target="_blank"}
 [Podgląd notebooka](notebooki/06-selekcja-regularyzacja.html){.btn .btn-outline-primary target="_blank"}
@@ -38,4 +32,4 @@ W Colabie wybierz *Plik → Zapisz kopię na Dysku*, żeby zachować własny kod
 
 ## Python i dane
 
-Pierwsza komórka wczytuje [dane Credit](dane/Credit.csv) i odkłada 100 z 400 klientów do końcowej oceny. Kod do kolejnych doświadczeń wpisujesz w pustych komórkach. Do obliczeń używamy bibliotek NumPy, pandas, Matplotlib i scikit-learn.
+Pierwsza komórka generuje próbę uczącą w NumPy. W komórkach z zadaniami samodzielnie dopasujesz regresję liniową i obliczysz przewidywania. Do porównań używamy pandas i scikit-learn.
