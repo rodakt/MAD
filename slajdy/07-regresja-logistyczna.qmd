@@ -1,0 +1,827 @@
+---
+title: "Regresja logistyczna"
+subtitle: "Rozdział 8; próg kosztowy z rozdziału 2"
+format:
+  revealjs:
+    slide-number: true
+    chalkboard: true
+    footer: "[Strona kursu](../index.html) · [Slajdy](index.html)"
+    theme: [default, _slajdy.scss]
+execute:
+  echo: false
+---
+
+## Materiał
+
+- Rozdział [Regresja logistyczna](https://rodakt.github.io/MAD_book/2-modele-liniowe/08-regresja-logistyczna.html).
+- Z [rozdziału 2](https://rodakt.github.io/MAD_book/1-fundamenty/02-predyktory-optymalne.html):
+  sekcja „Od prawdopodobieństw do decyzji” oraz ramka „Ocena
+  prawdopodobieństw”.
+
+Krok Newtona, przedziały ufności dla współczynników i softmax
+zostają w książce.
+
+::: {.notes}
+Plan 90 minut: motywacja 10, model i szanse 13, koszty i próg 9,
+wiarygodność i log-loss 13, gradient 3, separacja 7,
+dane Default 8, macierz pomyłek 8, ROC 6, kalibracja 4, powrót do
+klienta 3.
+Jeśli zabraknie czasu: kalibracja przechodzi na laboratorium
+(4 minuty); dalsze 5 minut z motywacji i z danych Default.
+Zachować przejście od macierzy pomyłek do ROC i powrót do klienta
+z prognozą 12%.
+:::
+
+```{python}
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import statsmodels.api as sm
+from IPython.display import display
+from scipy.special import logit
+from sklearn.linear_model import LinearRegression, LogisticRegression
+from sklearn.metrics import confusion_matrix, log_loss, roc_auc_score, roc_curve
+from sklearn.model_selection import GridSearchCV, StratifiedKFold, train_test_split
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+# Ten sam podział co w rozdziale 08: 25% obserwacji odłożone warstwowo do końcowej oceny.
+data_dir = next(p for p in [Path("../../MAD_book/dane"), Path("../../mad-book/dane")]
+                if p.exists())
+default_data = pd.read_csv(data_dir / "Default.csv", index_col=0)
+X = pd.DataFrame({"balance": default_data["balance"],
+                  "income": default_data["income"],
+                  "student": (default_data["student"] == "Yes").astype(int)})
+Y = (default_data["default"] == "Yes").astype(int)
+X_tr, X_te, Y_tr, Y_te = train_test_split(X, Y, test_size=0.25,
+                                          stratify=Y, random_state=2026)
+BLUE, RED, GREEN = "#1B6CA8", "#D7263D", "#33865B"
+plt.rcParams.update({"font.size": 12, "figure.dpi": 100})
+
+
+def show_table(frame, digits=3):
+    display(frame.style.format(precision=digits, decimal=",").hide(axis="index"))
+
+
+# Model z samym saldem (bez kary) i prosta MNK, oba na części uczącej.
+simple = make_pipeline(StandardScaler(),
+                       LogisticRegression(C=np.inf, tol=1e-10, max_iter=2000))
+simple.fit(X_tr[["balance"]], Y_tr)
+ols = LinearRegression().fit(X_tr[["balance"]], Y_tr)
+grid = pd.DataFrame({"balance": np.linspace(0, X_tr["balance"].max(), 300)})
+groups = pd.DataFrame({"balance": X_tr["balance"], "y": Y_tr})
+# Przedziały salda długości 200, salda od 2200 w jednym przedziale (jak w rozdziale 08).
+groups["group"] = pd.cut(groups["balance"], [*range(0, 2201, 200), np.inf],
+                         right=False)
+group_means = groups.groupby("group", observed=True)[["balance", "y"]].mean()
+
+# Granica decyzji dla samego salda: s(x) = logit(t) na skali standaryzowanej.
+scaler = simple.named_steps["standardscaler"]
+logreg = simple.named_steps["logisticregression"]
+
+
+def balance_boundary(t):
+    z = (logit(t) - logreg.intercept_[0]) / logreg.coef_[0, 0]
+    return scaler.mean_[0] + scaler.scale_[0] * z
+
+
+boundaries = {t: balance_boundary(t) for t in [0.5, 0.1]}
+```
+
+## Czy 12% wystarcza do alarmu?
+
+Model banku szacuje, że klient z prawdopodobieństwem $12\%$ przestanie
+spłacać kartę kredytową.
+
+Czy bank powinien uznać tego klienta za zagrożonego i zgłosić alarm?
+
+- tak,
+- nie,
+- to zależy -- od czego?
+
+::: {.notes}
+Zebrać odpowiedzi podniesieniem ręki, zapisać rozkład głosów na
+tablicy. Nie rozstrzygać. Do odpowiedzi potrzebne są dwie rzeczy:
+skąd model bierze 12% i co kosztuje każda pomyłka. Wracamy na
+ostatnim slajdzie.
+:::
+
+## Co przewiduje prosta dla odpowiedzi 0/1?
+
+*Default*: symulowane dane o $10\,000$ klientach, $333$ zaległości.
+
+```{python}
+def balance_figure(layers):
+    fig, ax = plt.subplots(figsize=(8.5, 3.6))
+    ax.axhline(0, color="0.7", lw=1)
+    ax.scatter(group_means["balance"], group_means["y"], color="black", zorder=3,
+               label="częstość w przedziale salda")
+    if layers >= 2:
+        ax.plot(grid["balance"], ols.predict(grid), color=BLUE, lw=2.5,
+                label="prosta MNK")
+    if layers >= 3:
+        ax.plot(grid["balance"], simple.predict_proba(grid)[:, 1], color=RED, lw=2.5,
+                label="regresja logistyczna")
+    ax.set(xlim=(0, 2700), ylim=(-0.15, 1.0),
+           xlabel="saldo zadłużenia", ylabel="prawdopodobieństwo zaległości")
+    ax.legend(loc="upper left")
+    plt.tight_layout()
+    plt.show()
+```
+
+::: {.r-stack}
+```{python}
+#| fig-alt: "Częstości zaległości w dwunastu przedziałach salda długości 200: bliskie zera do salda około 1200, potem szybko rosną, do około 0,9 dla salda powyżej 2200."
+balance_figure(1)
+```
+
+::: {.fragment}
+```{python}
+#| fig-alt: "Do częstości dodano prostą MNK, która dla małego salda schodzi poniżej zera."
+balance_figure(2)
+```
+:::
+
+::: {.fragment}
+```{python}
+#| fig-alt: "Do częstości i prostej dodano krzywą logistyczną, która pozostaje między zerem a jedynką."
+balance_figure(3)
+```
+:::
+:::
+
+::: {.fragment}
+Prosta jest ujemna dla salda poniżej około $576$ -- u blisko jednej
+trzeciej klientów. Krzywa daje tam około $0{,}06\%$.
+:::
+
+::: {.notes}
+Przed jakimkolwiek dopasowaniem 25% odłożono warstwowo do testu;
+rysunek tylko z części uczącej (7500). Same obserwacje leżą na
+poziomach 0 i 1, więc punkty to częstości zaległości w przedziałach
+salda długości 200 (ostatni: saldo od 2200), nad średnim saldem
+przedziału; przybliżają eta. Dla Y w {0,1}:
+P(Y=1|X=x) = E[Y|X=x] -- funkcja regresji, stąd pomysł z prostą.
+Przypomnieć k-NN: odsetek
+zaległości wśród k sąsiadów -- bez wzoru, wartości 0, 1/k, ..., 1.
+Obcięcie prostej do [0,1] daje dokładne zero i nie zmienia dopasowania.
+Var(Y|X=x)=eta(1-eta): heteroskedastyczność psuje błędy standardowe
+MNK, ale do zmiany modelu skłaniają ujemne prognozy.
+:::
+
+# Model logistyczny
+
+## Od prawdopodobieństwa do szansy i logitu
+
+::: {.definicja}
+**Szansa** zdarzenia o prawdopodobieństwie $q\in(0,1)$ to $q/(1-q)$,
+a **logit** to jej logarytm:
+$\operatorname{logit}(q)=\log\dfrac{q}{1-q}$.
+:::
+
+| $q$ | $0{,}01$ | $0{,}1$ | $0{,}12$ | $0{,}5$ | $0{,}9$ |
+|---|---:|---:|---:|---:|---:|
+| szansa | $0{,}0101$ | $0{,}111$ | $0{,}136$ | $1$ | $9$ |
+| logit | $-4{,}60$ | $-2{,}20$ | $-1{,}99$ | $0$ | $2{,}20$ |
+
+. . .
+
+- Szansa: $(0,1)\to(0,\infty)$; logit: $(0,1)\to\R$, oba rosnące.
+- $\operatorname{logit}(1-q)=-\operatorname{logit}(q)$: zamiana zdarzenia
+  na jego brak zmienia tylko znak.
+- *Default*: szansa zaległości $333/9667\approx0{,}034$ -- na jednego
+  zalegającego przypada $29$ spłacających.
+
+::: {.notes}
+Prawdopodobieństwo odzyskujemy z szansy o wzorem q = o/(1+o).
+Logit przyjmuje dowolne wartości rzeczywiste -- tak jak funkcja liniowa
+cech. To jest cały pomysł następnego slajdu.
+:::
+
+## Model logistyczny
+
+::: {.definicja}
+$Y\mid\X=\x\sim\operatorname{Bernoulli}(q_{\bbeta}(\x))$, gdzie
+$$
+\operatorname{logit} q_{\bbeta}(\x)=\beta_0+\sum_{j=1}^p\beta_jx_j=:s_{\bbeta}(\x),
+\qquad
+q_{\bbeta}(\x)=\sigma(s_{\bbeta}(\x)),
+$$
+$\sigma(s)=1/(1+e^{-s})$ -- **sigmoida**, odwrotność logitu.
+:::
+
+. . .
+
+- Każde $\bbeta$ wyznacza funkcję $q_{\bbeta}$. Prawdziwe ryzyko
+  $\eta(\x)=\Prob(Y=1\mid\X=\x)$ nie musi być żadną z nich.
+- Parametry z danych dają oszacowanie $\widehat\eta=q_{\widehat\bbeta}$.
+
+::: {.wniosek}
+Liniowy jest logit, a nie prawdopodobieństwo.
+:::
+
+::: {.notes}
+Dla skończonych parametrów prognozy leżą ściśle w (0,1).
+Model dyskryminacyjny: opisuje rozkład Y przy danych cechach, nie
+rozkład cech (nie zakładamy normalności salda ani dochodu).
+Zamiast logitu można wziąć inne rosnące przekształcenie (probit);
+logit daje interpretację przez szanse i proste wzory. Ogólny schemat --
+GLM na wykładzie 8.
+:::
+
+## Jak czytać współczynnik?
+
+Wzrost cechy $x_j$ o $1$ przy pozostałych cechach bez zmian mnoży
+szansę zdarzenia przez $e^{\beta_j}$ -- **iloraz szans**, ten sam dla
+każdego $\x$. Wzrost o $\Delta$: logit rośnie o $\beta_j\Delta$, szansa
+mnoży się przez $e^{\beta_j\Delta}$.
+
+. . .
+
+*Default*, samo saldo: $\widehat\beta_1\approx0{,}0053$. Saldo większe
+o $100$ mnoży szansę zaległości przez $e^{0{,}53}\approx1{,}71$:
+
+| ryzyko przed | $0{,}01$ | $0{,}1$ | $0{,}5$ |
+|---|---:|---:|---:|
+| ryzyko po | $0{,}017$ | $0{,}16$ | $0{,}63$ |
+
+::: {.wniosek}
+Iloraz szans jest stały, ale prawdopodobieństwo nie mnoży się przez
+$1{,}71$: jego zmiana zależy od punktu wyjścia.
+:::
+
+::: {.notes}
+Ogólnie q' = e^{b D} q / (1 - q + e^{b D} q); pochodna
+dq/dx_j = beta_j q (1 - q), największa przy q = 1/2.
+Przy małych q iloraz szans jest bliski ilorazowi prawdopodobieństw
+(0,01 -> 0,017), przy q = 0,5 już nie (0,5 -> 0,63, nie 0,85).
+Iloraz szans nie zależy od wartości pozostałych cech (model bez
+interakcji). Przy interakcji balance*student zmiana logitu na jednostkę
+salda jest inna dla studentów. Współczynnik przy cesze 0/1 porównuje
+grupy o tych samych pozostałych cechach -- porównanie, nie efekt
+przyczynowy.
+:::
+
+# Od prawdopodobieństwa do decyzji
+
+## Ile kosztuje alarm, a ile milczenie?
+
+| Rzeczywistość | Milczenie (0) | Alarm (1) |
+|---|---:|---:|
+| klient spłaca ($Y=0$) | $0$ | $c_{01}$ -- fałszywy alarm |
+| klient zalega ($Y=1$) | $c_{10}$ -- przeoczenie | $0$ |
+
+. . .
+
+Przy ryzyku $\eta=\eta(\x)$ koszt oczekiwany milczenia to $c_{10}\eta$,
+a alarmu $c_{01}(1-\eta)$. Alarm, gdy
+$$
+c_{01}(1-\eta)\le c_{10}\eta
+\iff
+\eta\ge t=\frac{c_{01}}{c_{01}+c_{10}}.
+$$
+
+- Równe koszty: $t=1/2$.
+
+::: {.wniosek}
+Prawdopodobieństwo pochodzi z danych, próg -- z kosztów.
+:::
+
+::: {.notes}
+Na tablicy: dwie proste c10*eta i c01*(1-eta) jako funkcje eta,
+przecięcie w t. W rozdziale 2: sklep z kosztami 3:1, próg 1/4.
+Reguła jest optymalna dla prawdziwego eta. Jak w k-NN wstawiamy
+oszacowanie: alarm, gdy q(x) >= t. Jeśli oszacowanie leży po drugiej
+stronie progu niż eta, płacimy więcej, niż musimy -- dlatego przy
+progu 0,1 liczy się jakość małych prawdopodobieństw.
+:::
+
+## Jak próg przesuwa granicę decyzji?
+
+Sigmoida rośnie, więc
+$q_{\bbeta}(\x)\ge t\iff s_{\bbeta}(\x)\ge\operatorname{logit}(t)$.
+Dla samego salda granica jest jednym punktem. Próg $0{,}1$ odpowiada
+przeoczeniu $9$ razy droższemu niż fałszywy alarm ($c_{01}=1$, $c_{10}=9$).
+
+```{python}
+#| fig-alt: "Krzywa logistyczna dla salda z progami 0,5 i 0,1: granica decyzji przesuwa się z około 1950 do około 1540."
+fig, ax = plt.subplots(figsize=(8.5, 3.6))
+ax.plot(grid["balance"], simple.predict_proba(grid)[:, 1], color=RED, lw=2.5)
+# Podpis progu 0,5 na prawo od granicy, progu 0,1 -- na lewo.
+for t, color, side in [(0.5, BLUE, 1), (0.1, GREEN, -1)]:
+    b = boundaries[t]
+    share = (X_tr["balance"] >= b).mean()
+    ax.axhline(t, color=color, ls="--", lw=1.2)
+    ax.axvline(b, color=color, ls=":", lw=1.5)
+    label = f"t = {t:g}\nsaldo ≥ {b:.0f}\n{100 * share:.1f}% klientów".replace(".", ",")
+    ax.text(b + side * 40, 0.95 if side < 0 else 0.42, label, color=color, va="top",
+            ha="left" if side > 0 else "right")
+ax.set(xlim=(0, 2700), ylim=(0, 1),
+       xlabel="saldo zadłużenia", ylabel="prognoza ryzyka")
+plt.tight_layout()
+plt.show()
+```
+
+Obniżenie progu przesuwa granicę w stronę mniejszego salda.
+
+::: {.notes}
+Procenty dotyczą części uczącej. Przy wielu cechach granicą jest
+hiperpłaszczyzna s(x) = logit(t); zmiana progu zmienia tylko prawą
+stronę, więc przesuwa ją równolegle. Granica k-NN może mieć dowolny
+kształt; tu kształt ustala model, a dane -- położenie i kierunek.
+Kwadraty i iloczyny cech dają granicę zakrzywioną w pierwotnych cechach.
+:::
+
+# Dopasowanie metodą największej wiarygodności
+
+## Jakie prawdopodobieństwo model przypisał obserwowanej etykiecie?
+
+Dla obserwacji $(\x_i,y_i)$ niech $q_i=q_{\bbeta}(\x_i)$. Jeden wzór
+na oba przypadki:
+$$
+\Prob(Y_i=y_i\mid\X_i=\x_i)=q_i^{y_i}(1-q_i)^{1-y_i},
+\qquad y_i\in\{0,1\}.
+$$
+
+. . .
+
+Obserwacje niezależne: prawdopodobieństwo wszystkich etykiet to
+$$
+L(\bbeta)=\prod_{i=1}^n q_i^{y_i}(1-q_i)^{1-y_i}.
+$$
+Jako funkcję parametrów nazywamy ją **wiarygodnością**.
+
+::: {.definicja}
+**Metoda największej wiarygodności**: wybieramy $\bbeta$, przy którym
+zaobserwowane etykiety są najbardziej prawdopodobne.
+:::
+
+::: {.notes}
+Na tablicy: przykład trzech klientów z q = 0,9; 0,2; 0,7 i etykietami
+1, 0, 1 -- iloczyn 0,9 * 0,8 * 0,7. To warunkowa wiarygodność etykiet
+przy danych cechach; rozkład cech nie zależy od beta, więc nie wpływa
+na wybór parametrów. Przypomnienie: w modelu liniowym z błędami
+normalnymi MNW daje MNK.
+:::
+
+## Od wiarygodności do log-loss
+
+Logarytm, zmiana znaku i podzielenie przez $n$:
+$$
+J(\bbeta)=-\frac1n\log L(\bbeta)
+=\frac1n\sum_{i=1}^n\left[-y_i\log q_i-(1-y_i)\log(1-q_i)\right].
+$$
+
+W nawiasie jest **strata logarytmiczna** (*log-loss*, binarna entropia
+krzyżowa). Minimalizujemy więc ryzyko empiryczne -- jak w OLS, tylko ze
+stratą logarytmiczną zamiast kwadratowej.
+
+. . .
+
+Zdarzenie zaszło ($y=1$), strata $-\log q$:
+
+| prognoza $q$ | $0{,}9$ | $0{,}5$ | $0{,}1$ | $0{,}01$ | $\to0$ |
+|---|---:|---:|---:|---:|---:|
+| strata | $0{,}105$ | $0{,}693$ | $2{,}303$ | $4{,}605$ | $\to\infty$ |
+
+::: {.wniosek}
+Pewna i błędna prognoza kosztuje bardzo dużo.
+:::
+
+::: {.notes}
+Strata tej samej postaci służyła w rozdziale 5 do oceny gotowych
+prognoz w CV; teraz minimalizujemy jej średnią na próbie uczącej.
+Maksimum log-wiarygodności to -nJ, więc AIC = 2nJ + 2(p+1).
+:::
+
+## Dlaczego opłaca się podać prawdziwe prawdopodobieństwo?
+
+Przy ustalonym $\x$ i prawdziwym ryzyku $\eta$ oczekiwana strata prognozy $q$:
+$$
+r(q)=-\eta\log q-(1-\eta)\log(1-q),
+\qquad
+r'(q)=\frac{q-\eta}{q(1-q)}.
+$$
+Minimum dokładnie w $q=\eta$: strata **ściśle właściwa**.
+
+::: {.wniosek}
+Oczekiwaną log-loss minimalizuje prognoza $q=\eta$ -- dlatego MNW
+szacuje prawdopodobieństwo, a nie tylko klasę $0/1$.
+:::
+
+::: {.notes}
+Strata Briera (y-q)^2 też jest ściśle właściwa:
+E(Y-q)^2 = (eta-q)^2 + eta(1-eta), minimum w q = eta. Do dopasowania
+bierzemy log-loss, bo wynika z modelu (ujemna log-wiarygodność) i jest
+wypukła względem beta; Brier złożony z sigmoidą wypukły nie jest.
+Rachunek dotyczy dowolnej prognozy osobno w każdym x; model ogranicza
+wybór do funkcji o liniowym logicie. Mała strata w próbie nie
+gwarantuje małej straty na nowych danych.
+:::
+
+## Jak znaleźć współczynniki?
+
+Macierz projektowa $\X$ ma wiersze $\tilde\x_i^\top=(1,\x_i^\top)$;
+$\boldsymbol q$ i $\y$ to wektory prognoz i etykiet.
+$$
+\nabla J(\bbeta)=\frac1n\X^\top(\boldsymbol q-\y).
+$$
+
+W minimum $\X^\top(\y-\boldsymbol q)=\mathbf 0$ -- jak równania normalne
+$\X^\top(\y-\X\bbeta)=\mathbf 0$ z wykładu 4: reszty są ortogonalne
+do kolumn macierzy projektowej.
+
+. . .
+
+Teraz $q_i=\sigma(\tilde\x_i^\top\bbeta)$ -- układ nieliniowy, bez
+wzoru zamkniętego. Rozwiązujemy go iteracyjnie (metoda gradientowa,
+metoda Newtona).
+
+Strata jest **wypukła**: każde minimum lokalne jest globalne.
+Czy musi osiągać minimum?
+
+::: {.notes}
+Strata jednej obserwacji: log(1+e^s) - y s, pochodna sigma(s) - y.
+Hesjan X^T W X / n, W = diag(q_i(1-q_i)) -- dodatnio półokreślony,
+stąd wypukłość; przy pełnym rzędzie ściśle wypukła. Na przekątnej W
+wariancja Bernoulliego z początku wykładu. Newton i IRLS w książce.
+Numerycznie liczymy stratę z s przez np.logaddexp, nie z q.
+:::
+
+# Separacja i regularyzacja
+
+## Gdy klasy da się rozdzielić
+
+Cztery obserwacje: $x=-2,-1,1,2$, etykiety $0,0,1,1$, model
+$q(x)=\sigma(bx)$. Każde $b>0$ klasyfikuje je przy progu $1/2$ bez
+błędu -- klasy są **rozdzielone**.
+
+. . .
+
+Większe $b$ to pewniejsze, a wciąż trafne prognozy: dla $x>0$ rośnie
+$\sigma(bx)$, dla $x<0$ rośnie $1-\sigma(bx)$. Każdy składnik straty
+maleje, więc $J(b)$ maleje i dąży do $0$ przy $b\to\infty$, ale dla
+żadnego skończonego $b$ zera nie osiąga.
+
+::: {.wniosek}
+Skończony estymator największej wiarygodności nie istnieje, choć
+strata jest wypukła.
+:::
+
+::: {.notes}
+Pełna separacja: istnieje v z (2y_i - 1) x_i^T v > 0 dla wszystkich i;
+dla parametrów a v strata dąży do zera przy a -> inf. Quasi-separacja:
+nierówności nieostre -- też brak skończonego estymatora.
+Algorytm i tak się zatrzyma: gradient dąży do zera, więc kryterium
+tolerancji zostaje spełnione, a wynik zależy od tol. scikit-learn bez
+kary nie ostrzega; statsmodels zgłasza PerfectSeparationWarning.
+Bardzo duże |beta| -- sprawdzić separację.
+:::
+
+## Gdzie jest minimum straty?
+
+Kara kwadratowa jak w ridge z wykładu 6 (wyrazu wolnego nie karzemy):
+$$
+J_\lambda(\bbeta)=J(\bbeta)+\frac\lambda2\sum_{j=1}^p\beta_j^2.
+$$
+
+```{python}
+#| fig-alt: "Strata bez kary maleje wraz z b i nie osiąga minimum; z karą 0,05 ma minimum przy skończonym b."
+xs = np.array([-2., -1., 1., 2.])
+ys = np.array([0., 0., 1., 1.])
+b = np.linspace(0, 10, 300)
+s = b[:, None] * xs
+loss = (np.logaddexp(0, s) - ys * s).mean(axis=1)
+fig, ax = plt.subplots(figsize=(8.5, 2.6))
+ax.plot(b, loss, label="bez kary", color=BLUE, lw=2.5)
+ax.plot(b, loss + 0.05 * b**2 / 2, label=r"z karą $\lambda=0{,}05$", color=RED, lw=2.5)
+ax.set(xlabel="współczynnik b", ylabel="funkcja celu", ylim=(0, 1))
+ax.legend()
+plt.tight_layout()
+plt.show()
+```
+
+Przy $\lambda>0$ i obu klasach w próbie minimum jest skończone
+i jednoznaczne. Cechy standaryzujemy, $\lambda$ wybieramy w CV według
+log-loss.
+
+::: {.notes}
+Przypomnieć: domyślne LogisticRegression() w scikit-learn stosuje karę
+kwadratową (C=1). C jest odwrotnością siły kary: lambda = 1/(nC);
+większe C -- słabsza kara, odwrotnie niż alpha w Ridge. Bez kary:
+C=np.inf (tak w rozdziale 08). Kara dodana do średniej straty, a nie do
+RSS, więc ta sama lambda znaczy co innego niż w W6. Gdy wszystkie
+etykiety są równe, niekarany wyraz wolny nadal ucieka. Kara L1 jak
+w LASSO też działa.
+:::
+
+# Dane *Default*: interpretacja i wybór modelu
+
+## Status studenta w dwóch modelach
+
+Oba modele bez kary, na części uczącej. Saldo w setkach, dochód
+w dziesiątkach tysięcy.
+
+```{python}
+X_units = pd.DataFrame({"saldo / 100": X_tr["balance"] / 100,
+                        "dochód / 10000": X_tr["income"] / 10000,
+                        "student": X_tr["student"]})
+descriptive = {
+    "tylko student": sm.Logit(Y_tr, sm.add_constant(X_units[["student"]])).fit(disp=False),
+    "wieloraki": sm.Logit(Y_tr, sm.add_constant(X_units)).fit(disp=False),
+}
+rows = [[name, feature, value, np.exp(value)]
+        for name, model in descriptive.items()
+        for feature, value in model.params.items() if feature != "const"]
+odds_table = pd.DataFrame(rows, columns=["model", "cecha", "współczynnik", "iloraz szans"])
+show_table(odds_table)
+```
+
+W modelu wielorakim $100$ jednostek salda więcej mnoży szansę zaległości
+przez około $1{,}75$.
+
+::: {.notes}
+Tabela bez wyrazów wolnych: exp(beta_0) to szansa przy zerowym saldzie
+i dochodzie -- mało użyteczny punkt odniesienia; po wycentrowaniu
+opisuje niestudenta o przeciętnych cechach. Zmiana jednostek w modelu
+bez kary nie zmienia prognoz.
+:::
+
+## Pytanie {.pytanie}
+
+Iloraz szans dla studentów: $1{,}60$ w modelu z samym statusem,
+$0{,}54$ w modelu wielorakim. Których studentów porównujemy?
+
+. . .
+
+```{python}
+by_status = (pd.DataFrame({"student": X_tr["student"].map({1: "studenci", 0: "pozostali"}),
+                           "zaległość": Y_tr, "saldo": X_tr["balance"]})
+             .groupby("student", sort=False)
+             .agg(**{"odsetek zaległości": ("zaległość", "mean"),
+                     "średnie saldo": ("saldo", "mean")})
+             .reset_index().rename(columns={"student": "grupa"}))
+display(by_status.style.format({"odsetek zaległości": lambda v: f"{100 * v:.1f}%".replace(".", ","),
+                                "średnie saldo": "{:.0f}"}).hide(axis="index"))
+```
+
+- Model z samym statusem porównuje **całe grupy**: studenci zalegają
+  częściej, ale mają też wyższe saldo.
+- Model wieloraki porównuje osoby **o tym samym saldzie i dochodzie**:
+  wśród nich studenci zalegają rzadziej.
+
+::: {.notes}
+To porównanie, a nie efekt przyczynowy podjęcia studiów. Ten sam
+mechanizm co przy zmiennych pominiętych w regresji liniowej (W5).
+:::
+
+## Co dochód i status studenta wnoszą do predykcji?
+
+Warstwowa 5-krotna CV na części uczącej; siatka `C` z brakiem kary;
+kryterium -- średni log-loss.
+
+```{python}
+cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=2027)
+feature_sets = {"saldo": ["balance"], "wszystkie": ["balance", "income", "student"]}
+grid_C = [0.001, 0.01, 0.1, 1., 10., 100., np.inf]
+searches = {}
+for name, columns in feature_sets.items():
+    pipeline = make_pipeline(StandardScaler(), LogisticRegression(max_iter=2000, tol=1e-9))
+    search = GridSearchCV(pipeline, {"logisticregression__C": grid_C},
+                          scoring="neg_log_loss", cv=cv, n_jobs=1)
+    searches[name] = search.fit(X_tr[columns], Y_tr)
+cv_table = pd.DataFrame({
+    "cechy": list(searches),
+    "wybrane C": [f"{s.best_params_['logisticregression__C']:g}" for s in searches.values()],
+    "log-loss CV": [-s.best_score_ for s in searches.values()]})
+show_table(cv_table, 4)
+chosen = max(searches, key=lambda k: searches[k].best_score_)
+model_final = searches[chosen].best_estimator_
+columns_final = feature_sets[chosen]
+```
+
+Dodanie dochodu i statusu obniża log-loss o około $0{,}0007$ -- to nie
+rozstrzyga o przewadze predykcyjnej. Mierzymy łączny wkład obu cech.
+
+::: {.wniosek}
+Status studenta wyraźnie zmienia interpretację współczynnika,
+a predykcję -- prawie wcale.
+:::
+
+::: {.notes}
+Nawiązanie do W4: predykcja i wnioskowanie to dwa różne cele.
+Standaryzacja jest w potoku, więc w każdym kroku CV jej parametry
+liczymy tylko na części uczącej. Po wyborze model dopasowany ponownie
+do 7500 obserwacji. Wynik CV po wyborze jest optymistyczny; niezależna
+ocena -- test.
+:::
+
+# Ocena na zbiorze testowym
+
+## Co dała zmiana progu?
+
+```{python}
+q_te = model_final.predict_proba(X_te[columns_final])[:, 1]
+n_te = len(Y_te)
+tn, fp, fn, tp = confusion_matrix(Y_te, q_te >= 0.5, labels=[0, 1]).ravel()
+display(pd.DataFrame({"rzeczywistość": ["spłaca (0)", "zalega (1)"],
+                      "brak alarmu": [f"TN = {tn}", f"FN = {fn}"],
+                      "alarm": [f"FP = {fp}", f"TP = {tp}"]})
+        .style.hide(axis="index"))
+```
+
+Próg $0{,}5$ na $2500$ klientach testowych.
+
+. . .
+
+```{python}
+threshold_rows = []
+for t in [0.5, 0.1]:
+    tn, fp, fn, tp = confusion_matrix(Y_te, q_te >= t, labels=[0, 1]).ravel()
+    threshold_rows.append({"próg": f"{t:g}".replace(".", ","),
+                           "wykryte (TP)": f"{tp} z {tp + fn}",
+                           "fałszywe alarmy (FP)": f"{fp} z {tn + fp}",
+                           "trafność": (tn + tp) / n_te,
+                           "średni koszt 1:9": (fp + 9 * fn) / n_te})
+threshold_table = pd.DataFrame(threshold_rows)
+show_table(threshold_table, 4)
+```
+
+Średni koszt $(c_{01}\mathrm{FP}+c_{10}\mathrm{FN})/n$ przy
+$c_{01}=1$, $c_{10}=9$ spada, choć trafność maleje.
+
+::: {.wniosek}
+Regułę oceniamy kosztem właściwym dla zastosowania, nie trafnością.
+:::
+
+::: {.notes}
+Reguła „zawsze 0”: trafność 96,7%, czułość 0, średni koszt 1:9 równy
+9*83/2500 = 0,2988. Kierując się trafnością, wybralibyśmy próg 0,5,
+przy którym koszt 1:9 jest o 60% wyższy.
+Odsetek trafnych alarmów (precyzja): 29 z 35 przy progu 0,5, tylko
+61 z 170 przy progu 0,1. Niższy próg na tej samej próbie nie może
+zmniejszyć czułości ani zwiększyć swoistości.
+Prognozy jako prawdopodobieństwa: log-loss testowy 0,072 wobec 0,146
+dla prognozy stałej.
+:::
+
+## Gdzie te dwie decyzje leżą na ROC?
+
+$\mathrm{TPR}=\dfrac{\mathrm{TP}}{\mathrm{TP}+\mathrm{FN}}$ (czułość),
+$\quad\mathrm{FPR}=\dfrac{\mathrm{FP}}{\mathrm{FP}+\mathrm{TN}}$ --
+każdy liczony w obrębie jednej klasy.
+
+```{python}
+fpr, tpr, _ = roc_curve(Y_te, q_te)
+y_te_arr = np.asarray(Y_te)
+roc_points = {t: ((q_te >= t)[y_te_arr == 0].mean(), (q_te >= t)[y_te_arr == 1].mean())
+              for t in [0.5, 0.1]}
+
+
+def roc_figure(layers):
+    fig, ax = plt.subplots(figsize=(8.5, 3.6))
+    if layers >= 3:
+        ax.plot([0, 1], [0, 1], "--", color="0.6")
+        ax.plot(fpr, tpr, color=BLUE, lw=2.5, label="wszystkie progi")
+    for t, marker in [(0.5, "o"), (0.1, "s")][:min(layers, 2)]:
+        ax.plot(*roc_points[t], marker, color=RED, ms=9,
+                label=f"próg {t:g}".replace(".", ","))
+    ax.set(xlim=(-0.02, 1), ylim=(0, 1.02),
+           xlabel="FPR (odsetek fałszywych alarmów)", ylabel="TPR (czułość)")
+    ax.legend(loc="lower right")
+    plt.tight_layout()
+    plt.show()
+```
+
+::: {.r-stack}
+```{python}
+#| fig-alt: "Pierwszy punkt na płaszczyźnie ROC: próg 0,5, FPR około 0,0025, TPR około 0,35."
+roc_figure(1)
+```
+
+::: {.fragment}
+```{python}
+#| fig-alt: "Drugi punkt: próg 0,1, FPR około 0,045, TPR około 0,73."
+roc_figure(2)
+```
+:::
+
+::: {.fragment}
+```{python}
+#| fig-alt: "Krzywa ROC dla wszystkich progów biegnie blisko lewego górnego rogu i przechodzi przez oba punkty."
+roc_figure(3)
+```
+:::
+:::
+
+::: {.fragment}
+$\mathrm{AUC}=0{,}961$: losowo wybrany zalegający dostaje wyższą
+prognozę niż losowo wybrany spłacający w $96\%$ par.
+:::
+
+::: {.notes}
+Pierwszy punkt liczą studenci: FPR = 6/2417 (0,25%), TPR = 29/83 (35%).
+Drugi: 109/2417 (4,5%) i 61/83 (73%). Obniżanie progu przesuwa regułę
+po krzywej w prawo i w górę. Prognoza stała: AUC = 1/2.
+Krzywa zależy tylko od kolejności prognoz; nie zależy od częstości
+klas ani kosztów, więc nie wskazuje progu i nie pokazuje precyzji.
+Progu nie wybieramy na teście.
+:::
+
+## Czy prognozowane ryzyko zgadza się z częstością?
+
+Klienci testowi w ośmiu grupach po $312$--$313$ według prognozy.
+
+```{python}
+#| fig-alt: "Kalibracja w ośmiu grupach: punkty leżą blisko przekątnej; w najwyższej grupie średnia prognoza 0,20, częstość 0,23."
+calib = pd.DataFrame({"q": q_te, "y": y_te_arr})
+calib["group"] = pd.qcut(calib["q"], 8, duplicates="drop")
+calib_groups = calib.groupby("group", observed=True).agg(
+    q=("q", "mean"), freq=("y", "mean"), q_min=("q", "min"), q_max=("q", "max"))
+fig, ax = plt.subplots(figsize=(8.5, 3.0))
+upper = max(calib_groups["q"].max(), calib_groups["freq"].max()) * 1.15
+ax.plot([0, upper], [0, upper], "--", color="0.6")
+ax.scatter(calib_groups["q"], calib_groups["freq"], color=RED, s=50, zorder=3)
+ax.set(xlabel="średnia prognoza w grupie", ylabel="częstość zaległości")
+plt.tight_layout()
+plt.show()
+```
+
+Najwyższa grupa: średnia prognoza $0{,}20$, częstość $0{,}23$ --
+ale prognozy od $0{,}04$ do $0{,}92$.
+Na ile takie porównanie ocenia prognozę dla konkretnego klienta?
+
+::: {.notes}
+Niewiele: grupa łączy bardzo różne ryzyka, więc zgodność średnich
+nie mówi, czy prognoza 0,7 jest trafna. W sześciu najniższych grupach
+prognozy i częstości są poniżej 1%. Wykres zależy od podziału na grupy,
+a przy małej liczbie zdarzeń częstości mocno się wahają. Kalibracja nie
+wystarcza: prognoza stała, równa częstości, jest skalibrowana, ale nie
+rozróżnia klientów. Zmianę modelu po obejrzeniu tego wykresu trzeba by
+ocenić na nowych danych.
+:::
+
+## Pytanie {.pytanie}
+
+Wracamy do klienta z prognozą $12\%$. Jaka decyzja przy równych
+kosztach, a jaka przy przeoczeniu $9$ razy droższym? Co to oznacza dla
+wszystkich klientów testowych?
+
+. . .
+
+:::: {.columns}
+::: {.column .karta width="50%"}
+**Równe koszty**, $t=1/2$
+
+$0{,}12<0{,}5$: **bez alarmu**.
+
+Na teście: $29$ z $83$ zaległości wykrytych, $6$ fałszywych alarmów.
+:::
+
+::: {.column .karta width="50%"}
+**Koszty 1:9**, $t=0{,}1$
+
+$0{,}12\ge0{,}1$: **alarm**.
+
+Na teście: $61$ z $83$ wykrytych, $109$ fałszywych alarmów; średni koszt
+$0{,}1228$ zamiast $0{,}1968$.
+:::
+::::
+
+::: {.wniosek}
+Ten sam model, ta sama prognoza: dane dają ryzyko, koszty -- decyzję.
+:::
+
+```{python}
+#| include: false
+# Kontrola zgodności liczb podanych w tekście slajdów z obliczeniami (i z rozdziałem 08).
+assert (len(Y_tr), int(Y_te.sum()), len(Y_te)) == (7500, 83, 2500)
+assert abs(-ols.intercept_ / ols.coef_[0] - 576) < 1
+assert round(simple.predict_proba(pd.DataFrame({"balance": [-ols.intercept_ / ols.coef_[0]]}))[0, 1], 4) == 0.0006
+beta_balance = logreg.coef_[0, 0] / scaler.scale_[0]
+odds_ratio = np.exp(100 * beta_balance)
+assert round(beta_balance, 4) == 0.0053 and round(odds_ratio, 2) == 1.71
+assert [round(odds_ratio * q / (1 - q + odds_ratio * q), r)
+        for q, r in [(0.01, 3), (0.1, 2), (0.5, 2)]] == [0.017, 0.16, 0.63]
+assert abs(boundaries[0.5] - 1950) < 10 and abs(boundaries[0.1] - 1540) < 10
+params = descriptive["wieloraki"].params
+assert round(np.exp(params["saldo / 100"]), 2) == 1.75
+assert round(np.exp(params["student"]), 2) == 0.54
+assert round(np.exp(descriptive["tylko student"].params["student"]), 2) == 1.60
+rates = by_status.set_index("grupa")
+assert round(rates.loc["studenci", "odsetek zaległości"], 3) == 0.045
+assert round(rates.loc["pozostali", "odsetek zaległości"], 3) == 0.029
+assert chosen == "wszystkie"
+assert searches["wszystkie"].best_params_["logisticregression__C"] == 1
+assert round(searches["wszystkie"].best_score_ - searches["saldo"].best_score_, 4) == 0.0007
+assert threshold_table["wykryte (TP)"].tolist() == ["29 z 83", "61 z 83"]
+assert threshold_table["fałszywe alarmy (FP)"].tolist() == ["6 z 2417", "109 z 2417"]
+assert threshold_table["średni koszt 1:9"].round(4).tolist() == [0.1968, 0.1228]
+assert round(roc_auc_score(Y_te, q_te), 3) == 0.961
+assert round(log_loss(Y_te, q_te), 3) == 0.072
+top = calib_groups.iloc[-1]
+assert (round(top["q"], 2), round(top["freq"], 2)) == (0.20, 0.23)
+assert (round(top["q_min"], 2), round(top["q_max"], 2)) == (0.04, 0.92)
+```
