@@ -16,7 +16,7 @@ semestru. Daty i laboratoria zostaną uzupełnione.
 | 4 | | Regresja liniowa I: model i metoda najmniejszych kwadratów | [Od prostej do interakcji](laby/04-regresja-liniowa.qmd) |
 | 5 | | Regresja liniowa II: zmienne jakościowe, interakcje, diagnostyka | [Co mówi współczynnik i co pokazują reszty?](laby/05-regresja-liniowa-2.qmd) |
 | 6 | | Selekcja i regularyzacja | [Które z dziesięciu cech warto zachować?](laby/06-selekcja-regularyzacja.qmd) |
-| 7 | | Regresja logistyczna | |
+| 7 | | Regresja logistyczna | [Kogo skierować na USG?](laby/07-regresja-logistyczna.qmd) |
 | 8 | | Uogólnione modele liniowe i regresja Poissona | |
 | 9 | | Paradygmat bayesowski | |
 | 10 | | Modele generatywne: LDA, QDA i naiwny Bayes | |
