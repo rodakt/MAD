@@ -8,29 +8,29 @@ subtitle: "komputerowe"
 Spróbuj odpowiedzieć na podane niżej pytania. Jeżeli sprawiają Ci
 trudność, przeczytaj fragmenty wskazane pod pytaniami.
 
-1. W modelu logistycznym logit wynosi $-1+2{,}12\log(1+\mathrm{CRP})$.
-   Ile razy rośnie szansa, gdy CRP rośnie z 1 do 3 mg/L?
-2. Przeoczenie choroby kosztuje 4, zbędne badanie 1, trafne decyzje nic
-   nie kosztują. Od jakiego prawdopodobieństwa choroby opłaca się skierować
-   pacjenta na badanie?
-3. Osoba zdrowa dostała prognozę choroby $q=0{,}999$. Ile wynosi jej strata
+1. Jedyną cechą modelu logistycznego jest $\log(1+z)$, a jej współczynnik
+   wynosi 2. Ile razy rośnie szansa zdarzenia, gdy $z$ rośnie z 1 do 3?
+2. Przeoczenie zdarzenia kosztuje 4, fałszywy alarm 1, trafne decyzje nic
+   nie kosztują. Od jakiego prawdopodobieństwa zdarzenia opłaca się podnieść
+   alarm?
+3. Obserwacja z $y=0$ dostała prognozę $q=0{,}999$. Ile wynosi jej strata
    logarytmiczna? A przy $q=0{,}5$?
-4. Pomyłka kosztuje 1, a odesłanie przypadku do dodatkowego badania 0,2.
-   Prognoza choroby wynosi 0,45. Które działanie ma najmniejszy oczekiwany
-   koszt: „chory”, „zdrowy” czy odesłanie?
+4. Pomyłka kosztuje 1, trafna decyzja 0, a odmowa decyzji (przekazanie
+   przypadku do dalszej oceny) 0,2. Prognoza klasy 1 wynosi 0,45. Które
+   działanie ma najmniejszy oczekiwany koszt: klasa 1, klasa 0 czy odmowa?
 5. Co zwraca `cross_val_predict(model, X, y, cv=cv, method="predict_proba")`?
    Po co dopisujemy `[:, 1]`?
 
 ::: {.callout-note collapse="true" title="Odpowiedzi"}
-1. $1+\mathrm{CRP}$ rośnie z 2 do 4, czyli dwukrotnie, więc logit rośnie
-   o $2{,}12\log 2$, a szansa mnoży się przez $2^{2{,}12}\approx4{,}35$.
-2. Od $t=c_{01}/(c_{01}+c_{10})=1/(1+4)=0{,}2$: przy prognozie $q$
-   skierowanie kosztuje średnio $1-q$, brak skierowania $4q$.
+1. $1+z$ rośnie z 2 do 4, czyli dwukrotnie, więc logit rośnie o $2\log 2$,
+   a szansa mnoży się przez $2^2=4$.
+2. Od $t=c_{01}/(c_{01}+c_{10})=1/(1+4)=0{,}2$: przy prognozie $q$ alarm
+   kosztuje średnio $1-q$, brak alarmu $4q$.
 3. $-\log(1-0{,}999)=\log1000\approx6{,}9$; przy $q=0{,}5$ strata wynosi
    $\log2\approx0{,}69$. Jedna pewna pomyłka waży w średniej tyle, co dziesięć
    prognoz „pół na pół”.
-4. „Chory” kosztuje średnio $0{,}55$, „zdrowy” $0{,}45$, odesłanie $0{,}2$,
-   więc odsyłamy.
+4. Klasa 1 kosztuje średnio $0{,}55$, klasa 0 $0{,}45$, odmowa $0{,}2$,
+   więc odmawiamy.
 5. Tablicę $n\times2$: dla każdej obserwacji prognozy obu klas z modelu
    uczonego bez niej, czyli na pozostałych częściach. Kolumna o indeksie 1
    to prognoza klasy 1.
