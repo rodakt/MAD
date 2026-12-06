@@ -50,22 +50,23 @@ w dokumentacji scikit-learn.
 ## Przebieg zajęć
 
 Dane pochodzą z pracy, w której szukano sposobu wczesnego rozpoznania
-kamicy żółciowej z badań krwi i bioimpedancji: 319 osób, 158 z kamicą
-i 161 z grupy kontrolnej. Używamy dwóch cech z badań krwi: białka
-C-reaktywnego (CRP) i witaminy D.
+kamicy żółciowej z badań krwi i bioimpedancji: 319 osób z kamicą albo
+z grupy kontrolnej. Używamy dwóch cech z badań krwi: białka C-reaktywnego
+(CRP) i witaminy D.
 
 1. **Co oznacza jedynka?** (10 minut) Opis na stronie UCI i praca
    podają przeciwne kodowanie etykiety. Rozstrzygamy na podstawie danych.
    Wiersze są posortowane według etykiety, więc walidacja krzyżowa wymaga
    tasowania.
-2. **CRP czy $\log(1+\mathrm{CRP})$?** (15 minut) Iloraz szans w obu
-   modelach, ocena w CV i jedna osoba, która przesądza o różnicy średniej
-   straty logarytmicznej.
-3. **Dwie cechy** (20 minut) Model z $\log(1+\mathrm{CRP})$ i witaminą D,
+2. **CRP czy $\log(1+\mathrm{CRP})$?** (20 minut) Iloraz szans w obu
+   modelach, ocena w CV i jedna osoba, która odpowiada za większość różnicy
+   średniej straty logarytmicznej.
+3. **Dwie cechy** (15 minut) Model z $\log(1+\mathrm{CRP})$ i witaminą D,
    granica decyzji jako prosta i jej przesunięcie po zmianie progu.
 4. **Skierować na USG czy nie?** (25 minut) Przeoczenie kamicy kosztuje 4,
    zbędne USG 1. Macierze pomyłek i średni koszt dla progów 0,5 i 0,2,
-   oba punkty na krzywej ROC, bilans zmiany progu.
+   oba punkty na krzywej ROC, bilans zmiany progu i porównanie ze
+   skierowaniem wszystkich.
 5. **USG jako trzecia decyzja** (20 minut) Zmiana zasad: model rozstrzyga
    „kamica” albo „brak”, a niepewne przypadki kieruje na USG o koszcie $d$.
    Reguła Chowa dla kilku wartości $d$.
@@ -82,8 +83,8 @@ kliknięciu linku zobaczysz wersję wyjściową. Na początku zajęć zapisz kop
 
 ## Python i dane
 
-Notebook zawiera szkielet kodu; miejsca do uzupełnienia są oznaczone `...`.
-Potrzebne są `numpy`, `pandas`, `matplotlib` i `scikit-learn`, dostępne
+Kod piszesz w pustych komórkach notebooka; pod zadaniami są zwinięte
+podpowiedzi. Potrzebne są `numpy`, `pandas`, `matplotlib` i `scikit-learn`, dostępne
 w Colabie bez instalacji.
 
 - Model bez kary zapisujemy jak w książce: `LogisticRegression(C=np.inf)`.
