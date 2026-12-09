@@ -616,6 +616,365 @@ Zostaje wybrać rozkład Y przy danym x -- następna część.
 
 <!-- SEKCJA III: Model regresji Poissona -->
 
+# Model regresji Poissona
+
+## Rozkład Poissona
+
+$Y\sim\operatorname{Poisson}(\mu)$, gdzie $\mu>0$, jeśli
+$$
+\Prob(Y=k)=\frac{\mu^k}{k!}e^{-\mu},\quad k=0,1,2,\ldots
+\qquad\qquad \E Y=\Var Y=\mu .
+$$
+Jeden parametr wyznacza położenie i rozrzut; odchylenie standardowe $\sqrt\mu$.
+
+```{python}
+#| fig-alt: "Funkcja prawdopodobieństwa rozkładu Poissona w trzech panelach, dla mu równego 2, 10 i 50, każdy z własnymi skalami osi. Przy mu równym 2 rozkład jest wyraźnie niesymetryczny: największe słupki przy 1 i 2, zero ma prawdopodobieństwo około 0,14, powyżej 5 słupki są prawie niewidoczne. Przy mu równym 10 rozkład jest lekko skośny w prawo. Przy mu równym 50 kształt jest bliski krzywej dzwonowej skupionej mniej więcej między 35 a 65."
+# Sekcja III. Rysunek fig-poisson-rozklady z rozdziału 09.
+from scipy import stats
+
+poisson_mus = [2, 10, 50]
+fig, axes = plt.subplots(1, 3, figsize=(10, 2.4))
+for ax, mu, k_max in zip(axes, poisson_mus, [9, 24, 80]):
+    k = np.arange(k_max + 1)
+    ax.bar(k, stats.poisson(mu).pmf(k), width=0.8, color=BLUE)
+    ax.set(title=rf"$\mu={mu}$", xlabel="liczba zdarzeń $k$", xlim=(-0.8, k_max + 0.8))
+    ax.xaxis.set_major_locator(plt.MaxNLocator(nbins=5, integer=True))
+axes[0].set_ylabel("prawdopodobieństwo")
+plt.tight_layout()
+plt.show()
+```
+
+. . .
+
+Pasuje, gdy okazji do zdarzenia jest **wiele**, są **niezależne** i każda
+kończy się zdarzeniem z **małym prawdopodobieństwem**.
+
+::: {.notes}
+Przykład: okazje to mieszkańcy miasta -- wielu, każdy z małym
+prawdopodobieństwem wypożycza rower w danej godzinie.
+Najpierw zapytać: jak ze wzrostem mu zmienia się kształt? Odchylenie
+sqrt(mu) rośnie wolniej niż średnia. mu = 2: P(Y = 0) = e^(-2) = 0,135;
+mu = 50: prawie normalny, odchylenie 7,1, z prawdopodobieństwem 0,95
+wynik między 37 a 64.
+Na tablicy: k/k! = 1/(k-1)!, więc E Y = mu; tak samo E[Y(Y-1)] = mu^2,
+stąd Var Y = mu. Granica dwumianowego: n prób z prawdopodobieństwem mu/n.
+Parametr to mu, nie lambda (lambda to siła kary z W6 i W7).
+:::
+
+## Model regresji Poissona
+
+::: {.definicja}
+$$
+Y\mid\X=\x\sim\operatorname{Poisson}(\mu_{\bbeta}(\x)),
+\qquad
+\log\mu_{\bbeta}(\x)=s_{\bbeta}(\x),
+$$
+gdzie $s_{\bbeta}(\x)=\beta_0+\beta_1x_1+\dots+\beta_px_p$, więc
+$\mu_{\bbeta}(\x)=e^{s_{\bbeta}(\x)}>0$.
+:::
+
+```{python}
+# Model Poissona dopasowany do części uczącej: zakres funkcji liniowej s
+# w prognozach (do notatek).
+s_pois = np.log(pois.fittedvalues)
+```
+
+:::: {.columns}
+::: {.column width="60%"}
+Dwa założenia:
+
+1. **logarytm średniej** liniowy w cechach;
+2. **rozkład Poissona**, więc $\Var(Y\mid\x)=\E[Y\mid\x]$.
+
+Jak w regresji logistycznej: logit $\to$ log, sigmoida $\to e^{s}$.
+:::
+
+::: {.column width="40%"}
+```{python}
+#| fig-alt: "Wykres funkcji wykładniczej mu równe e do potęgi s dla s od minus 3 do 3. Krzywa leży w całości nad osią poziomą: dla ujemnych s jest między 0 a 1 i zbliża się do zera, ale go nie osiąga; w punkcie s równym 0 przechodzi przez 1, dla s równego 3 sięga około 20."
+s_grid = np.linspace(-3, 3, 200)
+fig, ax = plt.subplots(figsize=(3.9, 2.6))
+ax.axhline(0, color="0.3", lw=0.8)
+ax.axvline(0, color="0.8", lw=0.8)
+ax.plot(s_grid, np.exp(s_grid), color=RED, lw=2.5)
+ax.plot([0], [1], "o", color=RED, ms=6)
+ax.annotate(r"$\mu(0)=1$", (0, 1), (-2.8, 6), color="0.25",
+            arrowprops=dict(arrowstyle="-", color="0.5", lw=0.8))
+ax.set(xlabel=r"$s_{\boldsymbol{\beta}}(\mathbf{x})$",
+       ylabel=r"$\mu=e^{s}$", xlim=(-3, 3), ylim=(-1.5, 21))
+plt.tight_layout()
+plt.show()
+```
+:::
+::::
+
+::: {.wniosek}
+Liniowy jest logarytm średniej; każda wartość $s$ daje dodatnią średnią.
+:::
+
+::: {.notes}
+Każde beta wyznacza funkcję mu_beta; model to zbiór takich funkcji.
+Prawdziwa średnia f*(x) = E[Y | X = x] nie musi do niego należeć (jej
+logarytm nie musi być liniowy) -- wtedy model ją tylko przybliża;
+oszacowanie f^ = mu z beta^. Notacja z W7: q_beta -> mu_beta, sigmoida
+-> e^s. Różnica: wynik 0/1 zawsze ma rozkład Bernoulliego, a dla liczby
+zdarzeń rozkład trzeba wybrać; Poisson -- najprostszy, jeden parametr.
+W Bikeshare (te same 39 kolumn) s^ w części uczącej od 0,5 do 6,4,
+czyli prognozy od 1,6 do ok. 580.
+:::
+
+## Jak czytać współczynnik?
+
+```{python}
+# Współczynnik przy pogodzie pochmurnej (względem pogodnej) i jego mnożnik.
+beta_cloudy = pois.params["pogoda[T.pochmurno]"]
+mult_cloudy = np.exp(beta_cloudy)
+```
+
+Dwie godziny różnią się tylko pogodą: $\x$ -- pogodnie, $\x'$ -- pochmurno.
+Ta sama godzina $h$, miesiąc $m$, temperatura $t$, rodzaj dnia $w$.
+
+$$
+\begin{aligned}
+s_{\bbeta}(\x')&={\color{#aaaaaa}{\beta_0+\beta_{\text{godz }h}+\beta_{\text{mies }m}
++\beta_{\text{temp}}\,t+\beta_{\text{rob}}\,w+\beta_{\text{opady}}\cdot0}}
++{\color{#128f76}{\beta_{\text{pochm}}\cdot1}}\\
+s_{\bbeta}(\x)&={\color{#aaaaaa}{\beta_0+\beta_{\text{godz }h}+\beta_{\text{mies }m}
++\beta_{\text{temp}}\,t+\beta_{\text{rob}}\,w+\beta_{\text{opady}}\cdot0}}
++{\color{#128f76}{\beta_{\text{pochm}}\cdot0}}
+\end{aligned}
+$$
+
+. . .
+
+Szare składniki są wspólne i się skracają:
+$$
+s_{\bbeta}(\x')-s_{\bbeta}(\x)={\color{#128f76}{\beta_{\text{pochm}}}},
+\qquad
+\frac{\mu_{\bbeta}(\x')}{\mu_{\bbeta}(\x)}
+=\frac{e^{s_{\bbeta}(\x')}}{e^{s_{\bbeta}(\x)}}
+=e^{s_{\bbeta}(\x')-s_{\bbeta}(\x)}=e^{\beta_{\text{pochm}}}.
+$$
+
+::: {.fragment .wniosek}
+$e^{\beta_{\text{pochm}}}$ to **mnożnik średniej**: ten sam dla każdej
+godziny, miesiąca, temperatury i rodzaju dnia.
+:::
+
+::: {.notes}
+Rozpisać na tablicy po kolei, jak w kodowaniu z „Od cech do kolumn”:
+kolumna `pogoda[T.pochmurno]` ma 1 tylko w x', `pogoda[T.opady]` ma 0
+w obu. Dla godziny 0 i stycznia beta_godz i beta_mies są zerami (poziomy
+odniesienia) -- wynik ten sam. Krok kluczowy: e^a / e^b = e^(a - b),
+więc różnica funkcji liniowych zamienia się w iloraz średnich.
+Pytanie do sali: co by się stało, gdyby x i x' różniły się też
+godziną? (Mnożnik byłby iloczynem dwóch mnożników.)
+:::
+
+## Mnożnik średniej
+
+W Bikeshare: $\widehat\beta_{\text{pochm}}=`{python} num(beta_cloudy, 3)`$,
+$e^{\widehat\beta_{\text{pochm}}}=`{python} num(mult_cloudy, 3)`$ -- przy
+zachmurzeniu średnia to $`{python} pct(mult_cloudy, 1)`$ średniej przy
+pogodzie pogodnej (pozostałe cechy te same).
+
+::: {.fragment}
+```{python}
+#| output: asis
+base_means = np.array([2, 20, 200])
+cloudy_means = mult_cloudy * base_means
+cloudy_digits = [2, 1, 0]
+lines = ["| | | | |", "|---|--:|--:|--:|",
+         "| średnia, pogodnie | " + " | ".join(f"${num(v)}$" for v in base_means) + " |",
+         "| średnia, pochmurno | " + " | ".join(f"${num(v, d)}$" for v, d in
+                                               zip(cloudy_means, cloudy_digits)) + " |",
+         "| różnica (rowery) | " + " | ".join(f"${num(v, d)}$" for v, d in
+                                             zip(cloudy_means - base_means,
+                                                 cloudy_digits)) + " |",
+         '\n: {tbl-colwidths="[40,20,20,20]"}']
+print("\n".join(lines))
+```
+
+Ogólnie: $x_j$ większe o $\Delta$, reszta bez zmian -- średnia razy
+$e^{\beta_j\Delta}$.
+:::
+
+::: {.fragment .wniosek}
+Stały jest iloraz; różnica w rowerach rośnie ze średnią. W modelu
+liniowym: $`{python} num(ols.params["pogoda[T.pochmurno]"], 1)`$ roweru
+o każdej godzinie.
+:::
+
+::: {.notes}
+Tabelka: każda średnia razy ten sam mnożnik, więc zmiana w rowerach,
+mu(x) (e^beta - 1), jest proporcjonalna do średniej wyjściowej.
+W modelu liniowym poprawka -11,8 jest ta sama także tam, gdzie średnia
+wynosi 2. Porównanie z W7: tam stały był iloraz szans, a nie iloraz
+prawdopodobieństw; tu mnoży się sama średnia. Stały mnożnik to założenie
+modelu bez interakcji, nie własność danych. Porównanie godzin o różnej
+pogodzie, nie przyczynowy efekt pogody.
+:::
+
+## Pytanie {.pytanie}
+
+```{python}
+# Współczynnik przy opadach (względem pogodnie) i jego mnożnik.
+beta_rain = pois.params["pogoda[T.opady]"]
+mult_rain = np.exp(beta_rain)
+```
+
+W modelu Poissona współczynnik przy `opady` (względem `pogodnie`) wynosi
+$`{python} num(beta_rain, 3)`$. Czy przy opadach średnia jest
+o $`{python} pct(-beta_rain, 0)`$ niższa?
+
+. . .
+
+:::: {.columns}
+::: {.column width="48%"}
+Nie: mnożnik to $e^{`{python} num(beta_rain, 3)`}\approx`{python} num(mult_rain, 3)`$,
+czyli spadek o $`{python} pct(1 - mult_rain, 0)`$.
+
+Odczyt „$100\,\widehat\beta$ procent” to przybliżenie
+$e^{\beta}\approx1+\beta$, dobre tylko dla małych $|\beta|$:
+przy `pochmurno` $`{python} pct(-beta_cloudy, 1)`$ wobec
+$`{python} pct(1 - mult_cloudy, 1)`$.
+:::
+
+::: {.column width="52%"}
+```{python}
+#| fig-alt: "Krzywa e do potęgi beta (czerwona) i styczna 1 plus beta (szara przerywana) dla beta od minus 0,8 do 0,2. Przy beta pochmurno, około minus 0,07, obie wartości prawie się pokrywają. Przy beta opady, około minus 0,56, krzywa daje 0,57, a styczna 0,44 -- pionowy odcinek między nimi pokazuje różnicę 13 punktów procentowych."
+b_grid = np.linspace(-0.8, 0.2, 200)
+fig, ax = plt.subplots(figsize=(4.6, 3.0))
+ax.plot(b_grid, np.exp(b_grid), color=RED, lw=2.5, label=r"$e^{\beta}$ (dokładnie)")
+ax.plot(b_grid, 1 + b_grid, color=GREY, ls="--", lw=1.5,
+        label=r"$1+\beta$ (przybliżenie)")
+for b, name in [(beta_cloudy, "pochmurno"), (beta_rain, "opady")]:
+    ax.plot([b, b], [1 + b, np.exp(b)], color="black", lw=1.5)
+    ax.plot([b, b], [1 + b, np.exp(b)], "o", color="black", ms=4)
+    ax.annotate(name, (b, 1 + b), (b + 0.05, 1 + b - 0.07), fontsize=11)
+ax.set(xlabel=r"współczynnik $\beta$", ylabel="mnożnik średniej",
+       xlim=(-0.8, 0.2), ylim=(0.15, 1.25))
+ax.legend(loc="upper left", frameon=False, fontsize=11)
+plt.tight_layout()
+plt.show()
+```
+:::
+::::
+
+::: {.notes}
+Odruch „56%” pochodzi z odczytu współczynników regresji log Y
+w ekonometrii. Na tablicy: e^beta = 1 + beta + beta^2/2 + ..., błąd
+około beta^2/2: 0,002 przy pochmurno, ale 0,13 przy opadach.
+Współczynnik +0,563 dałby wzrost o 76%, nie o 56%; spadek nigdy nie
+przekroczy 100%, bo e^beta > 0. Surowa średnia przy opadach („Sezon
+i pogoda”) też jest o 43% niższa -- zbieżność przypadkowa: mnożnik
+porównuje godziny o tych samych pozostałych cechach, surowa średnia nie.
+:::
+
+## Mnożniki w Bikeshare
+
+```{python}
+# Mnożniki średniej e^beta w modelu Poissona bez interakcji. Godziny względem
+# godziny 0, miesiące względem stycznia; temp: 0 to -8 st. C, 1 to 39 st. C,
+# więc +10 st. C to Delta = 10/47.
+hr_mult_pois = pd.Series(np.exp([0.0] + [pois.params[f"hr[T.{h}]"]
+                                         for h in range(1, 24)]), index=range(24))
+mnth_mult_pois = pd.Series(np.exp([0.0] + [pois.params[f"mnth[T.{m}]"]
+                                           for m in months[1:]]), index=months)
+mult_temp10 = np.exp(pois.params["temp"] * 10 / 47)
+mult_workday = np.exp(pois.params["workingday"])
+other_mult = pd.Series({"pochm.": mult_cloudy, "opady": mult_rain,
+                        "+10 °C": mult_temp10, "dz. rob.": mult_workday})
+```
+
+$e^{\widehat\beta_j}$: ile razy średnia większa niż na poziomie odniesienia
+(godzina 0, styczeń, pogodnie), przy tych samych pozostałych cechach.
+
+```{python}
+#| fig-alt: "Mnożniki średniej modelu Poissona na logarytmicznej osi pionowej od około 0,1 do 10, z poziomą linią na 1, w trzech panelach. Lewy, godziny względem godziny 0: w nocy mnożniki spadają do około 0,13 o godzinie 4, rano rosną do 6,5 o 8, w dzień są około 3-4, najwyższy jest o 17, około 8, wieczorem maleją do 1,7 o 23. Środkowy, miesiące względem stycznia: od 1 w styczniu rosną do około 2,2-2,7 od kwietnia do grudnia. Prawy, pozostałe cechy: pochmurno 0,93, opady 0,57, temperatura wyższa o 10 stopni 1,18, dzień roboczy 0,98."
+fig, axes = plt.subplots(1, 3, figsize=(8.5, 2.9), sharey=True,
+                         gridspec_kw={"width_ratios": [2.4, 1.4, 0.75]})
+ax_h, ax_m, ax_o = axes
+ax_h.plot(hr_mult_pois.index, hr_mult_pois.to_numpy(), "o-", color=RED, ms=5, lw=1.2)
+ax_h.set(xlabel="godzina", xticks=range(0, 24, 4), xlim=(-0.7, 23.7),
+         ylabel=r"mnożnik $e^{\widehat\beta_j}$")
+ax_m.plot(range(12), mnth_mult_pois.to_numpy(), "o-", color=RED, ms=5, lw=1.2)
+ax_m.set(xlabel="miesiąc", xticks=range(0, 12, 3), xlim=(-0.5, 11.5))
+ax_m.set_xticklabels(months_pl[::3])
+ax_o.plot(range(len(other_mult)), other_mult.to_numpy(), "o", color=RED, ms=6)
+ax_o.set_xticks(range(len(other_mult)), other_mult.index, rotation=60, ha="right",
+                rotation_mode="anchor", fontsize=10)
+ax_o.set_xlim(-0.6, len(other_mult) - 0.4)
+for ax in axes:
+    ax.axhline(1, color="0.3", lw=0.8)
+ax_h.set_yscale("log")
+ticks = [0.125, 0.25, 0.5, 1, 2, 4, 8]
+ax_h.set_yticks(ticks, [f"{t:g}".replace(".", ",") for t in ticks])
+ax_h.minorticks_off()
+for ax in axes[1:]:
+    ax.minorticks_off()
+plt.tight_layout()
+plt.show()
+```
+
+Godzina 17: średnia $`{python} num(hr_mult_pois[17], 1)`$ razy większa niż
+o północy; $+10\,^\circ$C: razy $`{python} num(mult_temp10, 2)`$.
+
+::: {.wniosek}
+Te same mnożniki o każdej godzinie i w każdym miesiącu (model bez interakcji).
+:::
+
+::: {.notes}
+Porównać z rysunkiem „Poprawka za godzinę”: ten sam kształt z dwoma
+szczytami, ale teraz to mnożniki, nie dodawane rowery; noc poniżej 1
+zamiast poniżej 0. Na osi logarytmicznej równe odstępy to równe ilorazy.
+Iloraz dwóch mnożników: godzina 17 względem 3 to e^(beta_17 - beta_3)
+= 35, w każdym miesiącu. Temperatura: współczynnik dotyczy całej skali
+(e^0,769 = 2,16 od -8 do 39 st. C), +10 st. C to Delta = 10/47.
+Dzień roboczy 0,98: prawie bez różnicy, bo jeden mnożnik dla wszystkich
+godzin uśrednia szczyty dni roboczych i południe dni wolnych (wrócimy
+w ocenie -- interakcja).
+:::
+
+## Styczeń i lipiec raz jeszcze
+
+```{python}
+# Prognozy Poissona dla stycznia i lipca (dzień roboczy, pogodnie, średnia
+# temperatura miesiąca): iloraz stały, bo różnią się tylko miesiącem i temp.
+pois_jan, pois_jul = hour_profile(pois, "Jan"), hour_profile(pois, "July")
+jan_jul_ratio_pois = pois_jul / pois_jan
+assert np.allclose(jan_jul_ratio_pois, jan_jul_ratio_pois[0])
+jan_jul_ratio_pois = jan_jul_ratio_pois[0]
+ols_jan = hour_profile(ols, "Jan")
+temp_jan, temp_jul = (bikes_tr.loc[bikes_tr["mnth"] == m, "temp"].mean()
+                      for m in ["Jan", "July"])
+```
+
+```{python}
+#| fig-alt: "Liczba wypożyczeń według godziny w dniu roboczym, styczeń i lipiec, jak na wcześniejszym slajdzie, z dodanymi czerwonymi krzywymi regresji Poissona. Niebieskie krzywe modelu liniowego są przesunięte o stałą i styczniowa schodzi w nocy poniżej zera. Czerwone krzywe mają ten sam kształt, ale lipcowa jest wszędzie około 3,5 raza wyższa od styczniowej: w nocy różnią się o kilka rowerów, w szczytach o setki. Czerwona krzywa styczniowa w nocy schodzi do około 2 i nie przecina zera; obie czerwone krzywe leżą bliżej punktów średnich z danych niż niebieskie, zwłaszcza w lipcowych szczytach i w styczniowej nocy."
+plot_jan_jul([(ols, BLUE, "model liniowy"), (pois, RED, "regresja Poissona")],
+             figsize=(8.5, 3.6))
+```
+
+Krzywe Poissona: lipiec to styczeń razy $`{python} num(jan_jul_ratio_pois, 2)`$
+o każdej godzinie. Najniższa prognoza (styczeń, godz. $4$):
+$`{python} num(pois_jan.min(), 1)`$ (model liniowy:
+$`{python} num(ols_jan.min(), 1)`$).
+
+::: {.wniosek}
+Regresja Poissona **mnoży** średnią: krzywe są proporcjonalne i dodatnie.
+:::
+
+::: {.notes}
+Skąd 3,47: lipiec i styczeń różnią się miesiącem i średnią temperaturą
+(1 st. C wobec 28 st. C), więc iloraz to e^(beta_lip) razy
+e^(beta_temp * różnica temp) = 2,24 * 1,55. Krzywe nie przechodzą
+idealnie przez punkty: w danych iloraz lipiec/styczeń nie jest stały
+(2,5 o 8, 3,1 o 17, w nocy 4--6), a model bez interakcji wymusza jeden
+mnożnik. Lipcowe szczyty model nadal zaniża -- godziny dni roboczych
+i wolnych mają wspólny mnożnik godziny. Najniższa prognoza: godzina 4.
+:::
+
 <!-- SEKCJA IV: Dopasowanie -->
 
 <!-- SEKCJA V: Ocena -->
@@ -660,4 +1019,34 @@ assert _diff.min() < 10 and _diff.max() > 300
 assert round(np.exp(ols_log.mse_resid / 2), 2) == 1.21
 assert log_ratio_by_hour.idxmin() == 2 and round(1 - log_ratio_by_hour[2], 2) == 0.38
 assert (1 - log_ratio_by_hour.loc[10:19]).between(0, 0.1).all()
+# Sekcja III (notatki): rozkład Poissona -- P(Y=0) przy mu=2 równe 0,135,
+# odchylenie przy mu=50 równe 7,1, 95% między 37 a 64; s^ od 0,5 do 6,4,
+# prognozy od 1,6 do ok. 580; pochmurno w OLS -11,8; błąd e^b ~ 1+b: 0,002
+# i 0,13; +0,563 -> +76%; surowa średnia przy opadach też -43%; godzina 17
+# względem 3: 35; e^beta_temp = 2,16; dzień roboczy 0,98; iloraz lipiec/styczeń
+# 3,47 = 2,24 * 1,55, średnia temp 1 i 28 st. C; lipcowe szczyty zaniżone;
+# najniższa prognoza o 4; czerwone krzywe bliżej punktów niż niebieskie.
+assert round(stats.poisson(2).pmf(0), 3) == 0.135
+assert round(np.sqrt(50), 1) == 7.1
+assert stats.poisson(50).ppf(0.025) == 37 and stats.poisson(50).ppf(0.975) == 64
+assert round(s_pois.min(), 1) == 0.5 and round(s_pois.max(), 1) == 6.4
+assert round(pois.fittedvalues.min(), 1) == 1.6 and round(pois.fittedvalues.max(), -1) == 580
+assert round(ols.params["pogoda[T.pochmurno]"], 1) == -11.8
+assert round(mult_cloudy - 1 - beta_cloudy, 3) == 0.002
+assert round(mult_rain - 1 - beta_rain, 2) == 0.13
+assert round(np.exp(-beta_rain) - 1, 2) == 0.76
+assert round(rain_drop, 2) == round(1 - mult_rain, 2) == 0.43
+assert round(np.exp(pois.params["hr[T.17]"] - pois.params["hr[T.3]"])) == 35
+assert round(np.exp(pois.params["temp"]), 2) == 2.16
+assert round(mult_workday, 2) == 0.98
+assert hr_mult_pois.idxmin() == 4 and hr_mult_pois.idxmax() == 17
+assert round(jan_jul_ratio_pois, 2) == 3.47
+assert round(mnth_mult_pois["July"], 2) == 2.24
+assert round(np.exp(pois.params["temp"] * (temp_jul - temp_jan)), 2) == 1.55
+assert round(-8 + 47 * temp_jan) == 1 and round(-8 + 47 * temp_jul) == 28
+assert (pois_jul[[8, 17]] < jan_jul_means.loc["July", [8, 17]].to_numpy()).all()
+assert pois_jan.argmin() == ols_jan.argmin() == 4
+for _m, _p in [("Jan", pois_jan), ("July", pois_jul)]:
+    assert rmse(jan_jul_means.loc[_m].to_numpy(), _p) \
+        < rmse(jan_jul_means.loc[_m].to_numpy(), hour_profile(ols, _m))
 ```
