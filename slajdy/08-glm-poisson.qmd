@@ -370,6 +370,250 @@ Pytanie: ile kolumn miałby model, gdyby godzinę wpisać jako liczbę?
 
 <!-- SEKCJA II: Jak modelować E[Y|x]? -->
 
+# Jak modelować średnią?
+
+## Model liniowy
+
+$$
+\E[Y\mid\X=\x]=\beta_0+\beta_1x_1+\dots+\beta_px_p
+$$
+
+OLS to metoda największej wiarygodności przy
+$Y\mid\X=\x\sim\Nrozk(\beta_0+\beta_1x_1+\dots+\beta_px_p,\ \sigma^2)$:
+stała wariancja, dowolny znak.
+
+```{python}
+# Sekcja II: prognozy i reszty modelu liniowego bez interakcji, część ucząca.
+pred_ols, resid_ols = ols.fittedvalues, ols.resid
+neg_ols = pred_ols < 0
+# Odchylenie standardowe reszt w grupach prognoz (do notatek).
+pred_groups = pd.cut(pred_ols, [-np.inf, 0, 100, 200, 300, np.inf])
+resid_sd_by_group = resid_ols.groupby(pred_groups, observed=True).std()
+```
+
+```{python}
+#| fig-alt: "Reszty modelu liniowego względem prognoz, część ucząca. Prognozy sięgają od około minus 135 do 440; około jednej dziesiątej punktów leży na szarym tle prognoz ujemnych, tuż nad przerywaną linią odpowiadającą zeru wypożyczeń. Chmura punktów rozszerza się wraz z prognozą: przy małych prognozach jest wąska, przy prognozach powyżej 300 reszty sięgają plus minus 250."
+span = np.array([pred_ols.min() - 15, pred_ols.max() + 15])
+fig, ax = plt.subplots(figsize=(8.5, 3.0))
+ax.axvspan(span[0], 0, color="0.9", lw=0)
+ax.scatter(pred_ols, resid_ols, s=6, alpha=0.3, color=BLUE, linewidths=0)
+ax.plot(span, -span, color="0.3", ls="--", lw=1)
+ax.axhline(0, color="black", lw=0.8)
+ax.text(span[0] + 8, resid_ols.max(), "prognoza ujemna", va="top", color="0.35")
+ax.text(300, -255, "zero wypożyczeń", va="center", color="0.3")
+ax.set(xlim=span, ylim=(resid_ols.min() - 20, resid_ols.max() + 20),
+       xlabel=r"prognoza $\widehat y$", ylabel=r"reszta $e=y-\widehat y$")
+plt.tight_layout()
+plt.show()
+```
+
+::: {.fragment}
+Prognoz ujemnych: $`{python} pct(neg_ols.mean(), 1)`$. Rozrzut reszt
+rośnie razem z prognozą.
+:::
+
+::: {.notes}
+Najpierw zapytać: jaki zakres mają prognozy? Jak szerokość chmury
+zmienia się wraz z prognozą? Linia przerywana: reszta −ŷ, czyli y = 0;
+poniżej niej punktów być nie może. Ujemne prognozy: 9 na 10 to
+godziny 0--6. Odchylenie standardowe reszt w grupach prognoz (poniżej 0,
+0--100, 100--200, 200--300, powyżej 300): 27, 32, 65, 97, 127.
+Dane łamią założenia modelu normalnego: Y jest nieujemne i całkowite,
+a wariancja rośnie ze średnią -- jak w pudełkach na slajdzie „Rytm dnia”.
+:::
+
+## Poprawka za godzinę
+
+```{python}
+# Współczynniki godzin modelu liniowego; godzina 0 to poziom odniesienia.
+hr_coef_ols = pd.Series([0.0] + [ols.params[f"hr[T.{h}]"] for h in range(1, 24)],
+                        index=range(24))
+hr_gap_ols = hr_coef_ols[17] - hr_coef_ols[3]
+# Średnie z danych uczących: dni robocze, według miesiąca i godziny.
+wd_month_hour = (bikes_tr[bikes_tr["workingday"] == 1]
+                 .groupby(["mnth", "hr"], observed=True)["bikers"].mean().unstack())
+hr_gap_data = wd_month_hour[17] - wd_month_hour[3]
+```
+
+Prognoza $=$ wyraz wolny $+$ poprawka za godzinę $+$ za miesiąc $+\dots$
+
+```{python}
+#| fig-alt: "Współczynniki 23 godzin w modelu liniowym, czyli poprawki względem godziny 0, w rowerach, punkty połączone linią. W nocy, od 1 do 5, poprawki są ujemne, od około minus 15 do minus 36. Rano rosną do około 230 o godzinie 8, w południe utrzymują się między 85 a 140, najwyższe są o 17 (około 300) i 18 (około 270), wieczorem maleją do około 30 o 23."
+fig, ax = plt.subplots(figsize=FIGSIZE)
+ax.axhline(0, color="0.3", lw=0.8)
+ax.plot(hr_coef_ols.index, hr_coef_ols.to_numpy(), "o-", color=BLUE, ms=5, lw=1.5)
+ax.set(xlabel="godzina", ylabel="poprawka względem\ngodziny 0 (rowery)",
+       xticks=range(0, 24, 2), xlim=(-0.5, 23.5))
+plt.tight_layout()
+plt.show()
+```
+
+::: {.wniosek}
+Model liniowy **dodaje** tę samą poprawkę za godzinę w każdym miesiącu,
+przy każdej pogodzie i temperaturze.
+:::
+
+::: {.notes}
+Poprawka za godzinę h to współczynnik kolumny `hr[T.h]`: o ile rowerów
+prognoza o godzinie h różni się od prognozy o północy przy tych samych
+pozostałych cechach. Pytanie do sali: różnica między godziną 17 a 3
+w modelu to 329 rowerów, w styczniu i w lipcu tyle samo. Czy to pasuje
+do danych? Średnie w dni robocze, część ucząca: w styczniu 150 o 17
+i 1 o 3, w lipcu 472 i 7.
+:::
+
+## Styczeń i lipiec
+
+```{python}
+# Punkty rysunku: średnie z danych uczących w dni robocze (wszystkie pogody).
+jan_jul_means = wd_month_hour.loc[["Jan", "July"]]
+jan_jul_days = (bikes_tr[(bikes_tr["workingday"] == 1)]
+                .groupby("mnth", observed=True)["day"].nunique())
+jan_jul_shift = hour_profile(ols, "July") - hour_profile(ols, "Jan")
+assert np.allclose(jan_jul_shift, jan_jul_shift[0])
+jan_jul_ratio = jan_jul_means.loc["July"] / jan_jul_means.loc["Jan"]
+
+
+def plot_jan_jul(curves, figsize=FIGSIZE):
+    """Prognozy modeli dla stycznia i lipca na tle średnich z danych.
+
+    curves: lista (model, kolor, etykieta); prognozy z hour_profile
+    (dzień roboczy, pogodnie, średnia temperatura miesiąca). Styczeń: linie
+    przerywane i puste punkty, lipiec: linie ciągłe i pełne punkty.
+    Punkty: średnie z danych uczących w dni robocze (jan_jul_means).
+    """
+    from matplotlib.lines import Line2D
+    hours = np.arange(24)
+    fig, ax = plt.subplots(figsize=figsize)
+    values = [jan_jul_means.to_numpy().ravel()]
+    for month, ls, face in [("Jan", "--", "white"), ("July", "-", GREY)]:
+        for model, color, _ in curves:
+            pred = hour_profile(model, month)
+            values.append(pred)
+            ax.plot(hours, pred, color=color, ls=ls, lw=2)
+        ax.plot(hours, jan_jul_means.loc[month].to_numpy(), "o", ms=5,
+                mfc=face, mec=GREY, mew=1.2, zorder=3)
+    low = min(0, np.concatenate(values).min()) - 15
+    high = np.concatenate(values).max() * 1.05
+    ax.axhspan(low, 0, color="0.92", lw=0, zorder=0)
+    ax.axhline(0, color="0.3", lw=0.8)
+    handles = [Line2D([], [], color=color, lw=2, label=label)
+               for _, color, label in curves]
+    handles += [Line2D([], [], color="0.2", ls=ls, marker="o", mfc=face,
+                       mec=GREY, label=label)
+                for ls, face, label in [("--", "white", "styczeń"),
+                                        ("-", GREY, "lipiec")]]
+    ax.legend(handles=handles, loc="upper left", frameon=False,
+              handlelength=2.6)
+    ax.set(xlabel="godzina", ylabel="wypożyczenia w godzinie",
+           xticks=range(0, 24, 2), xlim=(-0.5, 23.5), ylim=(low, high))
+    plt.tight_layout()
+    plt.show()
+```
+
+Dzień roboczy, pogodnie. Punkty: średnie z danych w dni robocze.
+
+```{python}
+#| fig-alt: "Liczba wypożyczeń według godziny w dniu roboczym, styczeń i lipiec. Dwie niebieskie krzywe modelu liniowego, przerywana dla stycznia i ciągła dla lipca, mają identyczny kształt z dwoma szczytami o 8 i 17 i są przesunięte w pionie o około 136 rowerów. Styczniowa krzywa w nocy, od 23 do 6, leży poniżej zera, na szarym tle, do około minus 80. Punkty średnich z danych: w styczniu w nocy kilka rowerów, w szczytach około 170 i 150; w lipcu w nocy kilka do kilkudziesięciu, w szczytach około 425 i 470. Lipcowe punkty są wyżej mniej więcej kilkukrotnie, a nie o stałą liczbę rowerów; lipcowa krzywa modelu nie sięga lipcowych szczytów."
+plot_jan_jul([(ols, BLUE, "model liniowy")], figsize=(8.5, 3.0))
+```
+
+::: {.fragment}
+Krzywe modelu: przesunięcie o $`{python} num(jan_jul_shift[0])`$ rowerów.
+Dane: lipiec to raczej styczeń razy kilka.
+:::
+
+::: {.fragment .wniosek}
+Cechy powinny **mnożyć** średnią, a nie do niej dodawać.
+:::
+
+::: {.notes}
+Punkty: średnie w dni robocze przy każdej pogodzie (13 dni roboczych
+stycznia i 15 lipca w części uczącej). Same dni pogodne dają w styczniu
+tylko 4--10 godzin na punkt, a średnie prawie się nie zmieniają.
+Pytanie do sali: ile razy lipiec jest wyższy od stycznia? W szczytach
+2,5 raza (godz. 8) i 3,1 raza (godz. 17), w nocy 4--6 razy; różnice
+zaś wahają się od kilku rowerów w nocy do ponad 300. Iloraz nie jest
+stały, ale bliższy stałej niż różnica. Nocna poprawka wspólna dla roku,
+dodana do niskiego zimowego poziomu, daje liczbę ujemną.
+:::
+
+## Pytanie {.pytanie}
+
+Logarytm zamienia mnożenie w dodawanie. Czemu nie dopasować OLS dla
+$\log Y$ i prognozować $e^{\widehat z}$, gdzie $\widehat z$ to prognoza
+logarytmu?
+
+```{python}
+# Regresja log Y (ols_log z chunku startowego): prognozy e^{z^}, część ucząca.
+pred_log = np.exp(ols_log.fittedvalues)
+log_gap = 1 - pred_log.mean() / y_tr.mean()
+log_by_hour = (pd.DataFrame({"hr": bikes_tr["hr"], "y": y_tr,
+                             "pred": pred_log.to_numpy()})
+               .groupby("hr", observed=True)[["y", "pred"]].mean())
+log_ratio_by_hour = log_by_hour["pred"] / log_by_hour["y"]
+```
+
+. . .
+
+OLS dla $\log Y$ szacuje $\E[\log Y\mid\X=\x]$, a
+$e^{\E[\log Y\mid\X=\x]}\le\E[Y\mid\X=\x]$.
+
+```{python}
+#| fig-alt: "Średnia liczba wypożyczeń według godziny, część ucząca: szare punkty to średnie obserwowane, zielone punkty połączone linią to średnie prognoz e do potęgi z daszkiem z regresji logarytmu. Zielona linia leży poniżej szarych punktów prawie o każdej godzinie: w nocy i w porannym szczycie wyraźnie, np. o 8 około 217 zamiast 267, w dzień i wieczorem o kilka do kilkunastu rowerów."
+fig, ax = plt.subplots(figsize=(8.5, 2.6))
+ax.plot(log_by_hour.index, log_by_hour["pred"], "o-", color=GREEN, ms=4, lw=1.5,
+        label=r"średnia prognoz $e^{\widehat z}$")
+ax.plot(log_by_hour.index, log_by_hour["y"], "o", color=GREY, ms=6,
+        label="średnia obserwacji")
+ax.set(xlabel="godzina", ylabel="średnia w godzinie",
+       xticks=range(0, 24, 2), xlim=(-0.5, 23.5))
+ax.legend(loc="upper left", frameon=False)
+plt.tight_layout()
+plt.show()
+```
+
+Średnia prognoz $e^{\widehat z}$ jest o $`{python} pct(log_gap, 0)`$
+niższa od średniej obserwacji. Ponadto $\log 0$ nie istnieje, a liczby
+zdarzeń często mają zera.
+
+::: {.notes}
+Najpierw zapytać: co szacuje OLS dla log Y? (Średnią warunkową log Y.)
+Na tablicy: log jest wklęsły, więc z nierówności Jensena
+E[log Y | x] ≤ log E[Y | x]; po spotęgowaniu nierówność ze slajdu.
+Lewa strona to średnia geometryczna, prawa -- arytmetyczna; równość
+tylko wtedy, gdy przy cechach x wynik jest stały. Przy normalnym błędzie
+dla log Y średnia jest e^(σ²/2) ≈ 1,21 raza większa od e^ẑ. Zaniżenie
+zależy od godziny: o 2 w nocy o 38%, w dzień o kilka procent.
+Zera: stosuje się log(Y + 1), ale wybór stałej jest dowolny. W Bikeshare
+zer nie ma.
+:::
+
+## Trzy sposoby na średnią
+
+Ta sama kombinacja liniowa cech $\beta_0+\beta_1x_1+\dots+\beta_px_p$,
+różne wielkości po lewej stronie.
+
+| model | co jest liniowe w cechach | kłopot |
+|---|---|---|
+| model liniowy | $\E[Y\mid\X=\x]$ | prognozy ujemne, rozrzut rośnie ze średnią |
+| regresja $\log Y$ | $\E[\log Y\mid\X=\x]$ | zaniża średnią |
+| [regresja Poissona]{.fragment fragment-index=1} | [$\log\E[Y\mid\X=\x]$]{.fragment fragment-index=1} | [zakładamy $Y\mid\X=\x\sim\text{Poisson}$]{.fragment fragment-index=1} |
+
+: {tbl-colwidths="[27,30,43]"}
+
+::: {.fragment fragment-index=2 .wniosek}
+Liniowy w cechach ma być **logarytm średniej**, a nie średnia ani średnia
+logarytmu.
+:::
+
+::: {.notes}
+Pytanie do sali: czym różni się log E[Y | x] od E[log Y | x]? (Kolejność:
+najpierw średnia, potem logarytm.) W trzecim wierszu średnia to
+e do potęgi kombinacji liniowej: zawsze dodatnia, a cechy ją mnożą.
+Zostaje wybrać rozkład Y przy danym x -- następna część.
+:::
+
 <!-- SEKCJA III: Model regresji Poissona -->
 
 <!-- SEKCJA IV: Dopasowanie -->
@@ -392,4 +636,28 @@ assert bikes_tr["day"].nunique() == 273
 assert ((bikes["workingday"] == 0) == ((bikes["weekday"].isin([0, 6]))
                                         | (bikes["holiday"] == 1))).all()
 assert round(sd_by_hour[1, 17], -1) == 170 and round(sd_by_hour[1, 3]) == 3
+# Sekcja II (notatki): 9 na 10 ujemnych prognoz OLS w godzinach 0-6;
+# odchylenie standardowe reszt w grupach prognoz 27, 32, 65, 97, 127;
+# różnica godzin 17 i 3 w OLS 329; średnie dni roboczych 150 i 1 (styczeń),
+# 472 i 7 (lipiec); 13 i 15 dni roboczych; 4-10 godzin pogodnych na punkt
+# w styczniu; iloraz lipiec/styczeń 2,5 (8), 3,1 (17), w nocy (0-5, 22-23) 4-6;
+# różnice lipiec - styczeń od kilku do ponad 300; e^(sigma^2/2) = 1,21;
+# regresja log Y zaniża o 2 w nocy o 38%, w dzień (10-19) o kilka procent.
+assert round(bikes_tr.loc[neg_ols, "hr"].astype(int).le(6).mean(), 1) == 0.9
+assert resid_sd_by_group.round().astype(int).tolist() == [27, 32, 65, 97, 127]
+assert round(hr_gap_ols) == 329
+assert [round(wd_month_hour.loc[m, h]) for m in ["Jan", "July"] for h in [17, 3]] \
+    == [150, 1, 472, 7]
+assert jan_jul_days["Jan"] == 13 and jan_jul_days["July"] == 15
+_jan_clear = bikes_tr[(bikes_tr["workingday"] == 1) & (bikes_tr["mnth"] == "Jan")
+                      & (bikes_tr["pogoda"] == "pogodnie")]
+_n = _jan_clear.groupby("hr", observed=True).size()
+assert _n.min() == 4 and _n.max() == 10
+assert round(jan_jul_ratio[8], 1) == 2.5 and round(jan_jul_ratio[17], 1) == 3.1
+assert jan_jul_ratio[[0, 1, 2, 3, 4, 5, 22, 23]].between(3.7, 6).all()
+_diff = jan_jul_means.loc["July"] - jan_jul_means.loc["Jan"]
+assert _diff.min() < 10 and _diff.max() > 300
+assert round(np.exp(ols_log.mse_resid / 2), 2) == 1.21
+assert log_ratio_by_hour.idxmin() == 2 and round(1 - log_ratio_by_hour[2], 2) == 0.38
+assert (1 - log_ratio_by_hour.loc[10:19]).between(0, 0.1).all()
 ```
