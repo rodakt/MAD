@@ -20,14 +20,11 @@ inne funkcje łączące, przedziały Walda i rozkład ujemny dwumianowy
 zostają w książce.
 
 ::: {.notes}
-Plan 90 minut: liczba zdarzeń jako wynik 14, model regresji Poissona 18,
-dopasowanie 10, dane Bikeshare 28, uogólniony model liniowy 17,
-powrót do pytań 3.
-Jeśli zabraknie czasu: nadmierną dyspersję skrócić do jednej liczby
-(54%) albo przenieść na laboratorium; slajd o ujemnej prognozie
-połączyć z mnożnikami; pytanie o regresję logarytmu bez rachunku
-z nierównością. Zachować tabelę trzech modeli i slajd o tym, co
-wyznacza funkcja łącząca, a co rozkład.
+Myśl przewodnia: jak modelować średnią E[Y | x], gdy Y to liczba zdarzeń.
+Plan 90 minut: dane 12, jak modelować średnią 18, model regresji
+Poissona 25, dopasowanie 10, ocena 15, uogólniony model liniowy 10.
+Jeśli zabraknie czasu: slajd o rozrzucie przenieść na laboratorium,
+mnożnik dnia roboczego pokazać tylko na rysunku profili.
 :::
 
 ```{python}
@@ -41,13 +38,16 @@ import statsmodels.formula.api as smf
 from IPython.display import display
 from sklearn.model_selection import GroupKFold, GroupShuffleSplit
 
-# Ten sam podział co w rozdziale 09: do testu trafiają całe dni (25% dni).
+# Dane i podział jak w rozdziale 09: do testu trafiają całe dni (25% dni).
 data_dir = next(p for p in [Path("../../MAD_book/dane"), Path("../../mad-book/dane")]
                 if p.exists())
 bikes = pd.read_csv(data_dir / "Bikeshare.csv")
 assert bikes.shape == (8645, 15)
 months = ["Jan", "Feb", "March", "April", "May", "June",
           "July", "Aug", "Sept", "Oct", "Nov", "Dec"]
+months_pl = ["sty", "lut", "mar", "kwi", "maj", "cze",
+             "lip", "sie", "wrz", "paź", "lis", "gru"]
+weather_levels = ["pogodnie", "pochmurno", "opady"]
 bikes["mnth"] = pd.Categorical(bikes["mnth"], categories=months)
 bikes["hr"] = pd.Categorical(bikes["hr"], categories=range(24))
 bikes["pogoda"] = pd.Categorical(
@@ -55,18 +55,42 @@ bikes["pogoda"] = pd.Categorical(
                              "cloudy/misty": "pochmurno",
                              "light rain/snow": "opady",
                              "heavy rain/snow": "opady"}),
-    categories=["pogodnie", "pochmurno", "opady"])
+    categories=weather_levels)
 splitter = GroupShuffleSplit(n_splits=1, test_size=0.25, random_state=2026)
 idx_tr, idx_te = next(splitter.split(bikes, groups=bikes["day"]))
 bikes_tr, bikes_te = bikes.iloc[idx_tr], bikes.iloc[idx_te]
 y_tr, y_te = bikes_tr["bikers"].to_numpy(), bikes_te["bikers"].to_numpy()
 
-BLUE, RED, GREEN = "#1B6CA8", "#D7263D", "#33865B"
+# Kolory: BLUE -- model liniowy (i dni robocze), RED -- regresja Poissona,
+# GREEN -- regresja log Y (i dni wolne), GREY -- dane.
+BLUE, RED, GREEN, GREY = "#1B6CA8", "#D7263D", "#33865B", "0.45"
 plt.rcParams.update({"font.size": 12, "figure.dpi": 100})
+FIGSIZE = (8.5, 3.2)
 
 
 def show_table(frame, digits=3):
     display(frame.style.format(precision=digits, decimal=",").hide(axis="index"))
+
+
+class Md(str):
+    """Napis wstawiany inline jako Markdown (bez ucieczki znaków przez Quarto)."""
+
+    def _repr_markdown_(self):
+        return str(self)
+
+
+def num(value, digits=0):
+    """Liczba do tekstu slajdu w trybie matematycznym: $`{python} num(x, 1)`$.
+
+    Przecinek dziesiętny jako {,}, tysiące oddzielone \\, (np. 8\\,645).
+    """
+    text = f"{value:,.{digits}f}"
+    return Md(text.replace(",", "\\,").replace(".", "{,}"))
+
+
+def pct(value, digits=0):
+    """Ułamek jako procent w trybie matematycznym: $`{python} pct(0.094, 1)`$ -> 9{,}4\\%."""
+    return Md(num(100 * value, digits) + "\\%")
 
 
 # Dwa zestawy cech z rozdziału 09: bez interakcji (39 współczynników)
@@ -92,1415 +116,280 @@ models = {(kind, variant): fit(kind, formula, bikes_tr)
 ols = models["liniowy", "bez interakcji"]
 pois = models["Poissona", "bez interakcji"]
 pois_int = models["Poissona", "z interakcją"]
+# Regresja logarytmu z tymi samymi cechami; prognoza średniej to e^{z^}.
+ols_log = smf.ols("np.log(bikers) ~ " + features, data=bikes_tr).fit()
+assert len(ols.params) == len(pois.params) == 39 and len(pois_int.params) == 62
+
+
+def hour_profile(model, month, workingday=1, pogoda="pogodnie", temp=None):
+    """Prognozy modelu dla 24 godzin przy ustalonych pozostałych cechach.
+
+    Domyślnie: dzień roboczy, pogodnie, średnia temperatura danego miesiąca
+    w części uczącej. Dla ols_log zwraca e^{z^}.
+    """
+    if temp is None:
+        temp = bikes_tr.loc[bikes_tr["mnth"] == month, "temp"].mean()
+    grid = pd.DataFrame({
+        "hr": pd.Categorical(range(24), categories=range(24)),
+        "mnth": pd.Categorical([month] * 24, categories=months),
+        "workingday": workingday,
+        "temp": temp,
+        "pogoda": pd.Categorical([pogoda] * 24, categories=weather_levels),
+    })
+    pred = model.predict(grid).to_numpy()
+    return np.exp(pred) if model is ols_log else pred
 
 
 def rmse(y, mu):
     return np.sqrt(np.mean((y - mu) ** 2))
 ```
 
-# Liczba zdarzeń jako wynik
+<!-- SEKCJA I: Dane Bikeshare -->
+
+# Dane Bikeshare
 
 ## Ile wypożyczeń w danej godzinie?
 
-*Bikeshare*: rowery miejskie w Waszyngtonie, $8645$ godzin z 2011 roku.
-
-- wynik `bikers` -- liczba wypożyczeń w godzinie, od $1$ do $651$,
-  średnio $144$;
-- cechy: godzina `hr`, miesiąc `mnth`, dzień roboczy `workingday`,
-  temperatura `temp`, pogoda: pogodnie, pochmurno, opady.
-
-. . .
-
-1. Ilu wypożyczeń należy się spodziewać w danej godzinie?
-2. O ile procent zmienia je pogoda?
-
-Szukamy $\fopt(\x)=\E[Y\mid\X=\x]$ -- średniej liczby wypożyczeń
-w godzinach o cechach $\x$.
-
-. . .
-
-Zadanie: godziny z dni, których model nie widział. Do testu trafiają
-więc **całe dni**: $92$ z $365$ ($2177$ godzin).
-
-::: {.notes}
-Dane: Capital Bikeshare, fragment zbioru Bike Sharing (lata 2011--2012),
-w wersji z ISLP. Mediana 109, więc rozkład skośny w prawo.
-`temp` przeskalowana: 0 to -8 st. C, 1 to 39 st. C. Dni roboczych 250
-na 365. Silne opady zanotowano w jednej godzinie -- połączone ze
-słabymi w kategorię „opady”.
-Brakuje 115 godzin roku (głównie 2--5 w nocy), zer w pliku nie ma:
-wnioski dotyczą godzin zarejestrowanych.
-Przy stracie kwadratowej najlepsza prognoza to funkcja regresji
-(rozdział 2). Nie prognozujemy następnego roku (jeden rok danych) ani
-z wyprzedzeniem (pogoda z danej godziny nie jest znana wcześniej).
-Dlaczego całe dni: godziny jednego dnia mają podobną pogodę i ruch,
-także z przyczyn spoza cech; losowanie pojedynczych godzin oceniałoby
-model na dniach, które częściowo widział -- obserwacje zgrupowane jak
-przy wycieku. Rysunki i interpretacje tylko z części uczącej
-(273 dni).
-:::
-
-## Co przewiduje model liniowy?
-
-OLS: `bikers ~ workingday + temp + pogoda + mnth + hr`, $39$ współczynników.
-
 ```{python}
-# Prognozy i reszty modelu liniowego na części uczącej (rysunek fig-bikeshare-reszty-ols).
-pred_ols, resid_ols = ols.fittedvalues, ols.resid
-neg_ols = pred_ols < 0
-lowest_ols = bikes_tr.loc[pred_ols.idxmin()]
-# Odchylenie standardowe reszt w grupach prognoz, jak w rozdziale (bikeshare-reszty-grupy).
-pred_groups = pd.cut(pred_ols, [-np.inf, 0, 100, 200, 300, np.inf],
-                     labels=["poniżej 0", "od 0 do 100", "od 100 do 200",
-                             "od 200 do 300", "powyżej 300"])
-resid_by_group = resid_ols.groupby(pred_groups, observed=True).agg(["size", "mean", "std"])
+# Sekcja I: opis danych. Rysunki i średnie tylko z części uczącej.
+
+n_hours = len(bikes)
+n_days, n_days_te = bikes["day"].nunique(), bikes_te["day"].nunique()
+hours_missing = 365 * 24 - n_hours
 ```
-
-```{python}
-#| fig-alt: "Reszty modelu liniowego względem prognoz na części uczącej. Prognozy sięgają od około minus 135 do 440; około jednej dziesiątej punktów leży na szarym tle prognoz ujemnych, tuż nad przerywaną linią odpowiadającą zeru wypożyczeń. Chmura punktów rozszerza się wraz z prognozą: przy małych prognozach jest wąska, przy prognozach powyżej 300 reszty sięgają plus minus 250."
-span = np.array([pred_ols.min() - 15, pred_ols.max() + 15])
-fig, ax = plt.subplots(figsize=(8.5, 3.0))
-ax.axvspan(span[0], 0, color="0.9", lw=0)
-ax.scatter(pred_ols, resid_ols, s=6, alpha=0.3, color=BLUE, linewidths=0)
-ax.plot(span, -span, color="0.3", ls="--", lw=1)
-ax.axhline(0, color="black", lw=0.8)
-ax.text(span[0] + 8, resid_ols.max(), "prognoza ujemna", va="top", color="0.35")
-ax.text(300, -255, "zero wypożyczeń", va="center", color="0.3")
-ax.set(xlim=span, ylim=(resid_ols.min() - 20, resid_ols.max() + 20),
-       xlabel=r"prognoza $\widehat y$", ylabel=r"reszta $e=y-\widehat y$")
-plt.tight_layout()
-plt.show()
-```
-
-. . .
-
-- $606$ prognoz ujemnych ($9{,}4\%$); najniższa $-135$: godzina $3$,
-  styczeń, opady -- zanotowano $1$ wypożyczenie.
-- Odchylenie standardowe reszt rośnie z około $30$ (prognozy poniżej $100$)
-  do $127$ (powyżej $300$).
-
-::: {.notes}
-Najpierw zapytać: jaki zakres mają prognozy? Jak szerokość chmury
-zmienia się wraz z prognozą?
-Linia przerywana: reszta -y^, czyli y = 0; poniżej niej punktów być
-nie może, stąd ostra dolna krawędź chmury.
-Ujemne prognozy: 9 na 10 to godziny 0--6, blisko 3/4 w styczniu,
-lutym i marcu. Najniższa to dzień roboczy. Obcięcie do zera nie
-zmienia dopasowania, a średnia 0 znaczyłaby, że nikt nigdy nie
-wypożycza.
-Odchylenie reszt w pięciu grupach prognoz (poniżej 0, 0--100,
-100--200, 200--300, powyżej 300): 27, 32, 65, 97, 127. Założenie (Z2)
-o stałej wariancji błędów tego nie dopuszcza.
-Ale reszty mieszają dwa zjawiska: zmienną wariancję i błędną postać
-średniej -- średnia reszt w skrajnych grupach to 53 i 34, a nie około 0.
-Sama zmienna wariancja psuje błędy standardowe, nie obciąża średniej;
-do zmiany modelu skłaniają ujemne prognozy.
-:::
-
-## Skąd ujemne prognozy?
-
-```{python}
-# Różnica między godziną 17 a 3: w modelu liniowym i w średnich z danych (część ucząca).
-hr_gap_ols = ols.params["hr[T.17]"] - ols.params["hr[T.3]"]
-month_means = bikes_tr.groupby("mnth", observed=True)["bikers"].mean()
-month_hour_means = (bikes_tr.groupby(["mnth", "hr"], observed=True)["bikers"]
-                    .mean().unstack())
-hr_gap_data = month_hour_means[17] - month_hour_means[3]
-```
-
-Model liniowy **dodaje** poprawki za godzinę, miesiąc, pogodę, ...
-Różnica między godziną $17$ a $3$ jest więc w każdym miesiącu
-ta sama: $329$ wypożyczeń.
-
-. . .
-
-Średnie w danych uczących:
-
-| miesiąc | średnia w miesiącu | godzina $3$ | godzina $17$ | różnica |
-|---|---:|---:|---:|---:|
-| styczeń | $54$ | $5$ | $122$ | $117$ |
-| lipiec | $187$ | $16$ | $425$ | $409$ |
-
-. . .
-
-Ruch w styczniu jest $3{,}5$ raza mniejszy, a z nim różnica. Nocna
-poprawka wspólna dla całego roku, odjęta od niskiego zimowego poziomu,
-daje liczbę ujemną.
-
-::: {.wniosek}
-Cechy powinny mnożyć średnią: opady zmniejszają liczbę wypożyczeń
-o ustalony procent, a nie o ustaloną liczbę rowerów.
-:::
-
-::: {.notes}
-329 to różnica współczynników godzin 17 i 3 w modelu liniowym; pozostałe
-cechy ustalone, więc ta sama w każdym miesiącu, przy każdej pogodzie
-i temperaturze. Średnie z danych: zwykłe średnie bikers w części uczącej
-dla danego miesiąca i godziny (14 i 21 godzin w styczniu, po 23 w lipcu).
-Prognoza: wyraz wolny + poprawka za godzinę + za miesiąc + za pogodę
-+ dzień roboczy + współczynnik temperatury razy temp.
-Najpierw zapytać: czy różnica 329 pasuje do obu miesięcy?
-Różnice rosną z poziomem ruchu (lipiec/styczeń: 3,5 dla średniej
-miesięcznej i 3,5 dla różnicy), a ilorazy godzin są podobne: godzina 17
-ma średnią 23 razy większą niż godzina 3 w styczniu i 27 razy większą
-w lipcu. Model liniowy w lipcu zaniża różnicę, w styczniu zawyża ją
-prawie trzykrotnie -- stąd prognozy poniżej zera w zimowe noce.
-:::
-
-## Pytanie {.pytanie}
-
-Logarytm zamienia mnożenie w dodawanie. Czemu nie dopasować metodą OLS
-modelu liniowego dla $\log Y$ i prognozować $e^{\widehat z}$, gdzie
-$\widehat z$ to prognoza logarytmu?
-
-. . .
-
-```{python}
-# Regresja logarytmu z tymi samymi cechami (chunk bikeshare-regresja-logarytmu w rozdziale).
-ols_log = smf.ols("np.log(bikers) ~ " + features, data=bikes_tr).fit()
-pred_log = np.exp(ols_log.fittedvalues)
-log_gap = pred_log.mean() / y_tr.mean() - 1
-```
-
-- OLS dla $\log Y$ szacuje $\E[\log Y\mid\X=\x]$, a dla $Y>0$
-  $$
-  e^{\E[\log Y\mid\X=\x]}\le\E[Y\mid\X=\x].
-  $$
-- Część ucząca: średnio $144$ wypożyczenia, średnia prognoz
-  $e^{\widehat z}$ to $131$ -- o $9\%$ za nisko.
-- $\log 0$ nie istnieje, a w liczbach zdarzeń zera są częste.
-
-::: {.wniosek}
-Potrzebny logarytm średniej, $\log\E[Y\mid\X=\x]$, a nie średnia
-logarytmu.
-:::
-
-::: {.notes}
-Najpierw zapytać: co właściwie szacuje OLS dla log Y? (Średnią warunkową
-log Y, bo przy stracie kwadratowej najlepsza prognoza to średnia.)
-Na tablicy: log jest wklęsły, więc z nierówności Jensena
-E[log Y | x] <= log E[Y | x]; po spotęgowaniu nierówność ze slajdu.
-Lewa strona to średnia geometryczna rozkładu warunkowego, prawa --
-arytmetyczna; równość tylko wtedy, gdy przy cechach x wynik jest stały.
-Przy normalnym błędzie dla log Y lewa strona jest medianą, a średnia
-jest e^(sigma^2/2) razy większa (tu, z wariancji reszt regresji logarytmu, około 1,21).
-Zwykły model liniowy dla Y ma średnią prognoz równą średniej wyniku
-(144), bo reszty modelu z wyrazem wolnym sumują się do zera.
-Zaniżenie zależy od grupy: 8% przy pogodzie, 10% przy zachmurzeniu,
-21% przy opadach -- akurat tam, gdzie pytamy o wpływ pogody.
-Zera: zamiast log Y stosuje się log(Y + 1) albo log(Y + c); wybór
-stałej jest dowolny i najbardziej zmienia dopasowanie przy małych
-liczbach. W Bikeshare zer nie ma.
-Jeśli brakuje czasu: pokazać bez rachunku z nierównością.
-:::
-
-# Model regresji Poissona
-
-## Rozkład Poissona
-
-$Y\sim\operatorname{Poisson}(\mu)$, gdzie $\mu>0$, jeśli
-$$
-\Prob(Y=k)=\frac{\mu^k}{k!}e^{-\mu},\quad k=0,1,2,\ldots
-\qquad\qquad \E Y=\Var Y=\mu .
-$$
-Jeden parametr wyznacza położenie i rozrzut; odchylenie standardowe $\sqrt\mu$.
-
-```{python}
-#| fig-alt: "Funkcja prawdopodobieństwa rozkładu Poissona w trzech panelach, dla mu równego 2, 10 i 50, każdy z własnymi skalami osi. Przy mu równym 2 rozkład jest wyraźnie niesymetryczny: największe słupki przy 1 i 2, zero ma prawdopodobieństwo około 0,14, powyżej 5 słupki są prawie niewidoczne. Przy mu równym 10 rozkład jest lekko skośny w prawo. Przy mu równym 50 kształt jest bliski krzywej dzwonowej skupionej mniej więcej między 35 a 65."
-# Rysunek fig-poisson-rozklady z rozdziału 09.
-from scipy import stats
-
-poisson_mus = [2, 10, 50]
-fig, axes = plt.subplots(1, 3, figsize=(10, 2.4))
-for ax, mu, k_max in zip(axes, poisson_mus, [9, 24, 80]):
-    k = np.arange(k_max + 1)
-    ax.bar(k, stats.poisson(mu).pmf(k), width=0.8, color=BLUE)
-    ax.set(title=rf"$\mu={mu}$", xlabel="liczba zdarzeń $k$", xlim=(-0.8, k_max + 0.8))
-    ax.xaxis.set_major_locator(plt.MaxNLocator(nbins=5, integer=True))
-axes[0].set_ylabel("prawdopodobieństwo")
-plt.tight_layout()
-plt.show()
-```
-
-. . .
-
-Pasuje, gdy okazji do zdarzenia jest **wiele**, są **niezależne** i każda
-kończy się zdarzeniem z **małym prawdopodobieństwem**.
-
-::: {.notes}
-Przykład: okazjami są mieszkańcy miasta -- jest ich wielu, a każdy
-z małym prawdopodobieństwem wypożycza rower w danej godzinie.
-Na tablicy, E Y: składnik k = 0 jest zerem, k/k! = 1/(k-1)!, więc
-E Y = mu * suma_{k>=1} mu^(k-1)/(k-1)! e^(-mu) = mu (po przenumerowaniu
-suma wszystkich prawdopodobieństw). Tak samo k(k-1)/k! = 1/(k-2)! daje
-E[Y(Y-1)] = mu^2, stąd Var Y = E[Y(Y-1)] + E Y - (E Y)^2 = mu.
-Sumowanie do jedynki: suma mu^k/k! = e^mu.
-Parametr to mu, nie lambda (lambda była siłą kary w W6 i W7).
-Najpierw zapytać: jak ze wzrostem mu zmienia się kształt? Jaką część
-zakresu od zera do średniej zajmują wartości o widocznym
-prawdopodobieństwie? Odchylenie sqrt(mu) rośnie wolniej niż średnia,
-stosunek 1/sqrt(mu) maleje.
-mu = 2: P(Y = 0) = e^(-2) = 0,135, wartości powyżej 5 łącznie 0,017.
-mu = 50: bliski normalnemu o odchyleniu sqrt(50) = 7,1; z
-prawdopodobieństwem 0,95 wynik między 37 a 64, poniżej 30 łącznie
-około 0,001.
-Skąd rozkład (w książce, ramka): n niezależnych prób, każda
-z prawdopodobieństwem mu/n; rozkład dwumianowy dąży do Poissona, bo
-(1 - mu/n)^n -> e^(-mu); wariancja n (mu/n)(1 - mu/n) -> mu.
-Gdy zdarzenia są zależne (kilka osób wypożycza razem), wariancja jest
-zwykle większa niż średnia.
-:::
-
-## Model regresji Poissona
-
-::: {.definicja}
-$$
-Y\mid\X=\x\sim\operatorname{Poisson}(\mu_{\bbeta}(\x)),
-\qquad
-\log\mu_{\bbeta}(\x)=s_{\bbeta}(\x),
-$$
-gdzie $s_{\bbeta}(\x)=\beta_0+\beta_1x_1+\dots+\beta_px_p$; średnia
-$\mu_{\bbeta}(\x)=e^{s_{\bbeta}(\x)}>0$ przy każdym $\bbeta$.
-:::
-
-. . .
-
-| | model logistyczny | model Poissona |
-|---|---|---|
-| średnia | $q_{\bbeta}(\x)\in(0,1)$ | $\mu_{\bbeta}(\x)\in(0,\infty)$ |
-| średnia $\to\R$ | logit | logarytm |
-| $\R\to{}$średnia | sigmoida $\sigma(s)$ | funkcja wykładnicza $e^{s}$ |
-
-. . .
-
-- Każde $\bbeta$ wyznacza funkcję $\mu_{\bbeta}$; model to zbiór
-  wszystkich takich funkcji.
-- Prawdziwa średnia $\fopt(\x)=\E[Y\mid\X=\x]$ może do niego nie należeć
-  (jej logarytm nie jest liniowy w cechach) -- wtedy model może ją tylko
-  przybliżać.
-- Oszacowanie z danych: $\widehat f=\mu_{\widehat{\bbeta}}$.
-
-::: {.wniosek}
-Liniowy jest logarytm średniej, a nie średnia ani średnia logarytmu.
-:::
-
-::: {.notes}
-Nazwa: model log-liniowy -- liniową funkcją cech jest logarytm średniej.
-W obu modelach przekształcenie średniej dobrano tak, by przyjmowało
-wartości na całej prostej, jak funkcja liniowa cech. Różnica: wynik
-binarny ma zawsze rozkład Bernoulliego, więc w W7 rozkładu nie trzeba
-było wybierać; dla liczby zdarzeń rozkładów na 0, 1, 2, ... jest wiele,
-Poisson to najprostszy, z jednym parametrem.
-Odpowiedniość notacji z W7: eta (prawdziwe ryzyko) -- tu f*, q_beta --
-tu mu_beta, q z daszkiem beta -- tu mu z daszkiem beta. Symbol eta
-w książce oznacza prawdopodobieństwo warunkowe, dlatego funkcja
-liniowa to s, nie eta.
-Prognoza ujemna jest niemożliwa: e^s > 0 dla każdego s. Wcześniejsze
-pytanie o regresję log Y: tam liniowa była średnia logarytmu, tu
-logarytm średniej -- w modelu Poissona e^{s} jest średnią, a nie
-medianą ani średnią geometryczną.
-Model dyskryminacyjny, jak regresja logistyczna: nie zakłada niczego
-o rozkładzie cech. Jeśli logarytm prawdziwej średniej nie jest liniowy
-w cechach, model może f* tylko przybliżać.
-Cechy w Bikeshare: te same co w modelu liniowym (39 współczynników).
-:::
-
-## Jak czytać współczynnik?
-
-Gdy $\x'$ różni się od $\x$ tylko cechą $x_j$, większą o $\Delta$:
-$$
-\frac{\mu_{\bbeta}(\x')}{\mu_{\bbeta}(\x)}
-=e^{s_{\bbeta}(\x')-s_{\bbeta}(\x)}=e^{\beta_j\Delta}
-$$
--- **mnożnik średniej**, ten sam przy każdym poziomie wyjściowym.
-
-. . .
-
-```{python}
-# Mnożnik średniej dla pogody pochmurnej względem pogodnej.
-beta_cloudy = pois.params["pogoda[T.pochmurno]"]
-mult_cloudy = np.exp(beta_cloudy)
-base_means = np.array([2, 20, 200])
-```
-
-`pochmurno` względem `pogodnie`: $\widehat\beta\approx-0{,}067$,
-$e^{-0{,}067}\approx0{,}935$
-
-| średnia przed | $2$ | $20$ | $200$ |
-|---|---:|---:|---:|
-| średnia po | $1{,}87$ | $18{,}7$ | $187$ |
-
-::: {.wniosek}
-Mnoży się sama średnia, a nie szansa jak w regresji logistycznej.
-:::
-
-::: {.notes}
-Rachunek: mu_beta(x') / mu_beta(x) = e^{s(x')} / e^{s(x)} = e^{s(x') - s(x)},
-a różnica funkcji liniowych to beta_j * Delta. Dla cechy 0/1 (poziom
-pogody) Delta = 1, mnożnik e^{beta_j}.
-Porównanie z W7 (Default): saldo +100 mnożyło szansę przez 1,71,
-a ryzyko 0,01 -> 0,017, ale 0,5 -> 0,63, nie 0,85. Tu tabelka
-pokazuje: każda średnia mnoży się dokładnie przez 0,935.
-Zmiana wyrażona liczbą wypożyczeń, mu(x) (e^{beta_j Delta} - 1),
-jest proporcjonalna do średniej wyjściowej: -0,13, -1,3, -13.
-Model liniowy daje odwrotnie -- stałą poprawkę: pochmurno to -11,8
-wypożyczenia o każdej godzinie, także tam, gdzie średnia wynosi 2.
-Pytanie „o ile procent zmienia się średnia” ma więc jedną odpowiedź
-dla wszystkich godzin -- to założenie modelu bez interakcji, nie
-własność danych. Poziom odniesienia pogody: pogodnie. Porównanie godzin
-o różnej pogodzie przy tych samych pozostałych cechach, nie przyczynowy
-efekt pogody.
-:::
-
-## Pytanie {.pytanie}
-
-W modelu Poissona współczynnik przy `opady` (względem `pogodnie`)
-wynosi $-0{,}563$. Czy to znaczy, że przy opadach średnia liczba
-wypożyczeń jest o $56\%$ niższa?
-
-. . .
-
-```{python}
-# Mnożnik średniej dla opadów względem pogody pogodnej.
-beta_rain = pois.params["pogoda[T.opady]"]
-mult_rain = np.exp(beta_rain)
-```
-
-Nie: mnożnik to $e^{-0{,}563}\approx0{,}570$, czyli spadek o $43\%$.
-
-. . .
-
-Odczyt „$100\,\widehat\beta$ procent” korzysta z przybliżenia
-$e^{\beta}\approx1+\beta$, dobrego tylko dla małych $|\beta|$:
-
-| poziom | $\widehat\beta$ | $100\,\widehat\beta$ | $100\,(e^{\widehat\beta}-1)$ |
-|---|---:|---:|---:|
-| `pochmurno` | $-0{,}067$ | $-6{,}7\%$ | $-6{,}5\%$ |
-| `opady` | $-0{,}563$ | $-56{,}3\%$ | $-43{,}0\%$ |
-
-::: {.notes}
-Najpierw dać chwilę na odpowiedź; „56%” to typowy odruch z odczytu
-współczynników w modelu liniowym dla log Y albo z ekonometrii.
-Mnożnik pochmurno 0,935 był na poprzednim slajdzie -- tam 100 beta
-(-6,7%) i dokładny rachunek (-6,5%) prawie się zgadzają.
-Na tablicy: e^beta = 1 + beta + beta^2/2 + ..., błąd przybliżenia
-zaczyna się od beta^2/2, więc rośnie kwadratowo: 0,002 przy -0,067,
-ale 0,13 przy -0,563.
-Asymetria: współczynnik +0,563 dałby wzrost o 76%, nie o 56%;
-spadek nigdy nie przekroczy 100%, bo e^beta > 0, a 100 beta może.
-:::
-
-# Dopasowanie
-
-## Od wiarygodności do straty
-
-Prawdopodobieństwo obserwowanej liczby zdarzeń, gdzie
-$\mu_i=\mu_{\bbeta}(\x_i)$:
-$$
-\Prob(Y_i=y_i\mid\X_i=\x_i)=\frac{\mu_i^{y_i}}{y_i!}e^{-\mu_i}.
-$$
-
-. . .
-
-Logarytm wiarygodności (iloczynu po $i$), bez $\log y_i!$ (nie zależy od $\bbeta$), ze
-zmienionym znakiem i podzielony przez $n$:
-$$
-J(\bbeta)=\frac1n\sum_{i=1}^n\bigl(\mu_i-y_i\log\mu_i\bigr).
-$$
-
-::: {.wniosek}
-Ryzyko empiryczne ze stratą $\mu-y\log\mu$: log-loss z regresji
-logistycznej zastępuje strata wyznaczona przez rozkład Poissona.
-:::
-
-::: {.notes}
-Przy ustalonym y > 0 strata mu - y log mu jest najmniejsza dla
-prognozy mu = y; dla y = 0 wynosi mu i maleje, gdy mu -> 0.
-Ogólnie: rozkład wyniku wyznacza stratę -- normalny daje kwadratową
-(MNW = OLS), Bernoulliego logarytmiczną, Poissona mu - y log mu.
-Na tablicy, krok po kroku (jak przy log-loss):
-L(beta) = prod_i mu_i^{y_i} e^{-mu_i} / y_i!  (obserwacje niezależne),
-log L = suma (y_i log mu_i - mu_i - log y_i!).
-Składnik log y_i! nie zależy od beta -- przesuwa funkcję o stałą,
-nie zmienia punktu minimum. Po zmianie znaku i podzieleniu przez n:
-J(beta) = (1/n) suma (mu_i - y_i log mu_i). Z mu_i = e^{s_i}:
-J = (1/n) suma (e^{s_i} - y_i s_i), gdzie s_i = s_beta(x_i).
-Po pominięciu log y! strata może być ujemna (np. y = 5, mu = 5:
-5 - 5 log 5 = -3,05) -- to nie przeszkadza, liczy się tylko,
-gdzie jest minimum.
-Dlaczego minimum w mu = y: pochodna względem mu to 1 - y/mu,
-ujemna dla mu < y, dodatnia dla mu > y.
-Ten sam rachunek dla straty oczekiwanej (ramka w książce):
-r(mu) = mu - m log mu, m = E[Y | X = x], minimum w mu = m. Korzysta
-tylko ze średniej -- Y nie musi mieć rozkładu Poissona; jak przy
-stracie kwadratowej, najlepsza prognoza to średnia warunkowa.
-Zastrzeżenie: model ogranicza wybór do mu o liniowym logarytmie.
-W Bikeshare godziny jednego dnia nie są niezależne. J pozostaje średnią
-stratą w próbie i minimalizujemy ją tak samo; zależność zmienia tylko
-ocenę niepewności współczynników.
-Uwaga do kodu: llf w statsmodels to pełna log-wiarygodność, z log y_i!.
-:::
-
-## Jak znaleźć współczynniki?
-
-Jak w regresji logistycznej: $\X$ ma wiersze $(1,\x_i^\top)$,
-$\boldsymbol\mu$ to wektor prognoz $\mu_i$.
-$$
-\nabla J(\bbeta)=\frac1n\X^\top(\boldsymbol\mu-\y).
-$$
-
-W minimum $\X^\top(\y-\boldsymbol\mu)=\mathbf 0$ -- ten sam układ co
-w regresji logistycznej ($\boldsymbol q$ zamiast $\boldsymbol\mu$)
-i w równaniach normalnych $\X^\top(\y-\X\bbeta)=\mathbf 0$. Teraz
-$\mu_i=e^{s_i}$: bez wzoru zamkniętego, rozwiązanie iteracyjne;
-strata jest **wypukła**.
-
-. . .
-
-```{python}
-# Pierwsze równanie układu (kolumna jedynek): suma prognoz = suma obserwacji.
-pred_pois = pois.fittedvalues
-mean_table = pd.DataFrame({
-    "godziny": ["wszystkie", "z opadami"],
-    "obserwowana": [y_tr.mean(), y_tr[bikes_tr["pogoda"] == "opady"].mean()],
-    "Poisson": [pred_pois.mean(), pred_pois[bikes_tr["pogoda"] == "opady"].mean()],
-    "regresja logarytmu": [pred_log.mean(), pred_log[bikes_tr["pogoda"] == "opady"].mean()]})
-```
-
-Pierwsza kolumna $\X$ to jedynki, więc
-$\sum_i\widehat\mu_i=\sum_i y_i$; kolumna kategorii daje to samo
-w kategorii. Średnie w części uczącej:
-
-| godziny | obserwowana | Poisson | regresja logarytmu |
-|---|---:|---:|---:|
-| wszystkie | $143{,}8$ | $143{,}8$ | $131{,}0$ ($-9\%$) |
-| z opadami | $87{,}6$ | $87{,}6$ | $69{,}1$ ($-21\%$) |
-
-::: {.notes}
-Na tablicy: s_i = x~_i^T beta, strata jednej obserwacji e^{s_i} - y_i s_i,
-pochodna względem s_i: e^{s_i} - y_i = mu_i - y_i; reguła łańcuchowa
-daje x~_i (mu_i - y_i), po uśrednieniu wzór ze slajdu.
-Wszędzie: wektor różnic obserwacja -- prognoza ortogonalny do kolumn X;
-modele różnią się tylko tym, jak z s_i powstaje prognoza: s_i, sigma(s_i),
-e^{s_i}. Skąd ta zgodność -- rozszerzenie o rodzinie wykładniczej w książce.
-Wypukłość: druga pochodna straty po s_i to mu_i > 0, hesjan
-X^T W X / n, W = diag(mu_i) -- na przekątnej wariancja Poissona
-(w W7 było q_i(1 - q_i)). Każde minimum lokalne jest globalne.
-statsmodels: metoda Newtona (IRLS), tu 7 kroków od startu; szczegóły
-w książce. Istnienie minimum: gdy w jakiejś kategorii same zera,
-współczynnik ucieka do -inf (odpowiednik separacji); w Bikeshare
-wszystkie y > 0, minimum istnieje.
-Kolumna wskaźnikowa kategorii (np. opady) ma jedynki tylko w swoich
-wierszach -- jej równanie to zgodność sum w tej kategorii; tak samo
-dla każdej godziny i miesiąca. Suma w części uczącej: 930 175 wypożyczeń.
-Model liniowy dla Y też to spełnia; regresja logarytmu -- tylko dla
-log y, po odwróceniu logarytmu zaniża (8%, 10%, 21% przy pogodzie
-pogodnej, pochmurnej, opadach).
-Zastrzeżenie: grupy bez własnej kolumny nie są odtwarzane. Godzina 8
-w dni robocze: obserwowana 350, Poisson 268; w dni wolne: 79 i 267 --
-model bez interakcji. Zgodność sum nie świadczy o trafnej postaci
-średniej i dotyczy tylko części uczącej.
-:::
-
-# Dane *Bikeshare*
-
-## Mnożniki średniej
-
-```{python}
-# Mnożniki średniej w modelu Poissona bez interakcji (tabela tbl-bikeshare-mnozniki w rozdziale).
-# temp: 0 to -8 st. C, 1 to 39 st. C, więc jeden stopień to Delta = 1/47.
-beta_temp = pois.params["temp"]
-mult_temp_1, mult_temp_10 = np.exp(beta_temp / 47), np.exp(10 * beta_temp / 47)
-beta_workday = pois.params["workingday"]
-mult_workday = np.exp(beta_workday)
-```
-
-| zmiana cechy (pozostałe ustalone) | $\widehat\beta_j\Delta$ | $e^{\widehat\beta_j\Delta}$ | zmiana średniej |
-|------------------------------|---------:|---------:|---------:|
-| `pochmurno` zamiast `pogodnie` | $-0{,}067$ | $0{,}935$ | $-6{,}5\%$ |
-| `opady` zamiast `pogodnie` | $-0{,}563$ | $0{,}570$ | $-43\%$ |
-| `workingday`: $0\to1$ | $-0{,}019$ | $0{,}981$ | $-1{,}9\%$ |
-| `temp`: $+1\,^\circ\mathrm{C}$ | $0{,}016$ | $1{,}0165$ | $+1{,}65\%$ |
-| `temp`: $+10\,^\circ\mathrm{C}$ | $0{,}164$ | $1{,}18$ | $+18\%$ |
-
-. . .
-
-Współczynnik przy `temp`, $\widehat\beta=0{,}769$, dotyczy całej skali:
-`temp` $=0$ to $-8\,^\circ\mathrm{C}$, a $1$ to $39\,^\circ\mathrm{C}$.
-Stopień to $\Delta=1/47$.
-
-::: {.wniosek}
-Mnożniki są te same o każdej godzinie i w każdym miesiącu.
-:::
-
-::: {.notes}
-Model Poissona bez interakcji z poprzednich slajdów, część ucząca.
-Najpierw zapytać: jak porównać opady z pochmurnym niebem, skoro oba
-mnożniki są względem pogodnie?
-Na tablicy: iloraz mnożników,
-e^{-0,563 - (-0,067)} = 0,570 / 0,935 = 0,61 -- średnia przy opadach
-o 39% niższa niż przy zachmurzeniu (przy tych samych pozostałych cechach).
-Temperatura: e^{0,769} = 2,16 to mnożnik dla wzrostu o całą skalę,
-od -8 do 39 st. C; mnożniki dla dwóch przyrostów się mnożą:
-1,0165^10 = 1,18. Model liniowy daje +3,25 wypożyczenia na stopień
-o każdej godzinie, także w nocy.
-Dzień roboczy 0,98: prawie bez różnicy, bo model ma jeden mnożnik dla
-wszystkich godzin -- profil dni roboczych to profil dni wolnych
-pomnożony przez stałą. Model liniowy: -3,7 wypożyczenia.
-Jak wcześniej: porównania godzin o różnej pogodzie, nie przyczynowy
-efekt pogody.
-:::
-
-## Co się stało z ujemną prognozą?
-
-```{python}
-# Najniższa prognoza modelu liniowego (lowest_ols ze slajdu 2) i ta sama godzina
-# przestawiona na 17 przy tych samych pozostałych cechach, w obu modelach.
-lowest_pois = pred_pois[lowest_ols.name]
-beta_hr17, beta_hr3 = pois.params["hr[T.17]"], pois.params["hr[T.3]"]
-mult_hr17_3 = np.exp(beta_hr17 - beta_hr3)
-lowest_hr17 = bikes_tr.loc[[lowest_ols.name]].assign(
-    hr=pd.Categorical([17], categories=range(24)))
-ols_hr17, pois_hr17 = ols.predict(lowest_hr17).item(), pois.predict(lowest_hr17).item()
-```
-
-Godzina $3$, styczeń, dzień roboczy, opady -- zanotowano $1$ wypożyczenie.
-Prognozy dla niej i dla godziny $17$ przy tych samych pozostałych cechach:
-
-| model | godzina $3$ | godzina $17$ |
-|-------------|------------:|------------:|
-| liniowy | $-135$ | $195$ |
-| Poissona | $2{,}2$ | $75$ |
-
-. . .
-
-W każdym miesiącu godzina $17$ to godzina $3$
-
-- **plus** $329$ wypożyczeń w modelu liniowym,
-- **razy** $e^{2{,}087-(-1{,}464)}\approx35$ w modelu Poissona.
-
-::: {.wniosek}
-Stały iloraz zimą oznacza małą różnicę liczby wypożyczeń, latem dużą;
-średnia $e^{s_{\bbeta}(\x)}$ nie spada poniżej zera.
-:::
-
-::: {.notes}
-Prognoza Poissona dla tej godziny: 2,16. Współczynniki godzin 17 i 3
-w modelu Poissona: 2,087 i -1,464 (względem godziny 0). Na tablicy:
-mu(godz. 17) / mu(godz. 3) = e^{beta_17 - beta_3}, reszta s się skraca.
-W danych uczących iloraz średnich godzin 17 i 3 wynosi 23 w styczniu
-i 27 w lipcu (slajd o przyczynie ujemnych prognoz): model z jednym
-ilorazem dla całego roku lepiej oddaje ten wzorzec niż jedna różnica
-329 (iloraz 35 dotyczy godzin o tych samych pozostałych cechach,
-a 23 i 27 to ilorazy zwykłych średnich).
-W tym samym dniu o 17 było pogodnie i 161 wypożyczeń -- inna pogoda,
-więc nie porównywać z 75.
-:::
-
-## Dwa profile godzinowe
-
-```{python}
-# Rysunek fig-bikeshare-profile z rozdziału 09: średnie obserwowane i średnie prognoz
-# modeli Poissona bez interakcji i z interakcją w grupach (rodzaj dnia, godzina), część ucząca.
-profiles = (bikes_tr.assign(no_int=pois.fittedvalues, with_int=pois_int.fittedvalues)
-            .groupby(["workingday", "hr"], observed=True)
-            [["bikers", "no_int", "with_int"]].mean())
-hours = np.arange(24)
-
-
-def profile_figure(layers):
-    fig, axes = plt.subplots(1, 2, figsize=(10, 3.4), sharey=True)
-    for ax, (workday, title) in zip(axes, [(0, "dni wolne"), (1, "dni robocze")]):
-        p = profiles.loc[workday]
-        if layers >= 3:
-            ax.plot(hours, p["with_int"], color=RED, lw=2, label="z interakcją")
-        if layers >= 2:
-            ax.axvline(13, color="0.8", lw=1, zorder=0)
-            ax.plot(hours, p["no_int"], color=BLUE, lw=2, ls="--", label="bez interakcji")
-        ax.scatter(hours, p["bikers"], color="black", s=18, zorder=3,
-                   label="średnia obserwowana")
-        ax.set(title=title, xlabel="godzina", xticks=range(0, 24, 4), ylim=(0, 420))
-    axes[0].set_ylabel("średnia liczba wypożyczeń")
-    # Legenda pod panelami, stałe marginesy: warstwy nakładają się w .r-stack.
-    handles, labels = axes[0].get_legend_handles_labels()
-    fig.legend(handles[::-1], labels[::-1], loc="lower center", ncol=3, frameon=False)
-    fig.subplots_adjust(left=0.08, right=0.99, top=0.91, bottom=0.3, wspace=0.05)
-    plt.show()
-```
-
-Bez interakcji dzień roboczy mnoży średnią przez $0{,}98$ o każdej godzinie.
-
-::: {.r-stack}
-```{python}
-#| fig-alt: "Średnia liczba wypożyczeń według godziny w dwóch panelach, część ucząca. W dni wolne brak porannego szczytu: ruch rośnie do południa i do godziny 16 utrzymuje się blisko 280. W dni robocze dwa szczyty, około 350 o godzinie 8 i około 390 o 17, a między 10 a 15 spadek do poziomu od 100 do 150."
-profile_figure(1)
-```
-
-::: {.fragment fragment-index=1}
-```{python}
-#| fig-alt: "Do średnich dodano przerywane linie modelu bez interakcji. W obu panelach mają prawie ten sam kształt, pośredni między profilami: w dni wolne są za wysoko rano i wieczorem, a za nisko w południe; w dni robocze za nisko w szczytach i za wysoko w południe."
-profile_figure(2)
-```
-:::
-
-::: {.fragment fragment-index=2}
-```{python}
-#| fig-alt: "Do średnich i linii modelu bez interakcji dodano ciągłe linie modelu z interakcją, które w obu panelach przechodzą dokładnie przez punkty średnich obserwowanych."
-profile_figure(3)
-```
-:::
-:::
-
-::: {.fragment fragment-index=1}
-Godzina $13$: bez interakcji średnio $188$ w oba rodzaje dni,
-w danych $282$ i $147$.
-:::
-
-::: {.fragment fragment-index=2}
-Z interakcją `hr * workingday` ($62$ współczynniki) każda godzina
-ma własny mnożnik dnia roboczego.
-:::
-
-::: {.notes}
-Rysunek z części uczącej. Punkty: średnie bikers w 48 grupach (godzina,
-rodzaj dnia); linie: średnie prognoz w tych samych grupach -- nie
-prognoza dla jednego x, bo w grupie są różne miesiące, temperatury
-i pogoda.
-Po pierwszym kroku zapytać: czym różnią się profile? Dni robocze: dwa
-szczyty, 8 i 17 (dojazdy do pracy); dni wolne: bez porannego szczytu,
-od południa do 16 blisko 280.
-Po drugim kroku zapytać: o których godzinach model bez interakcji myli
-się najbardziej i w którą stronę? Profil jest jeden, pośredni: dzień
-roboczy przesuwa logarytm średniej o tę samą stałą o każdej godzinie
-(mnożnik 0,98 ze slajdu o mnożnikach). Średnie prognoz w obu rodzajach
-dni nie są dokładnie w ilorazie 0,98, bo grupy różnią się pozostałymi
-cechami (o 13: 188,1 i 188,3). Największy błąd: godzina 8 w dni wolne,
-267 wobec 79; w dni robocze 268 wobec 350 (te liczby były w notatkach
-przy gradiencie). Godzina 2 w nocy w dzień wolny: 18 wobec 41.
-Model bez interakcji spełnia zgodność sum w każdej godzinie i osobno
-w dniach roboczych, ale nie w grupach godzina x rodzaj dnia.
-Interakcja: do 39 współczynników dochodzą 23 przy iloczynach wskaźnika
-godziny i wskaźnika dnia roboczego. Z kolumn godzin, dnia roboczego
-i iloczynów da się złożyć wskaźnik każdej z 48 grup, więc równania
-X^T(y - mu) = 0 wymuszają zgodność sum w każdej grupie: linia przez
-punkty wynika z budowy modelu i nic nie mówi o prognozach dla nowych
-dni (to oceni walidacja krzyżowa).
-:::
-
-## Interakcja: poprawka czy mnożnik?
-
-```{python}
-# Tabele tbl-bikeshare-interakcja i tbl-bikeshare-mnozniki-interakcja z rozdziału 09:
-# efekt dnia roboczego o wybranych godzinach w modelach z interakcją, mnożniki pogody i grudnia.
-ols_int = models["liniowy", "z interakcją"]
-
-
-def workday_effect(model, h):
-    return model.params["workingday"] + model.params[f"hr[T.{h}]:workingday"]
-
-
-selected_hours = [2, 8, 13, 17, 22]
-hour_day_means = bikes_tr.groupby(["hr", "workingday"], observed=True)["bikers"].mean().unstack()
-workday_shift_ols = pd.Series([workday_effect(ols_int, h) for h in selected_hours],
-                              index=selected_hours)
-workday_mult_pois = pd.Series([np.exp(workday_effect(pois_int, h)) for h in selected_hours],
-                              index=selected_hours)
-mult_int = np.exp(pois_int.params[["pogoda[T.pochmurno]", "pogoda[T.opady]",
-                                   "temp", "mnth[T.Dec]", "workingday"]])
-```
-
-Dzień roboczy względem wolnego w modelach z interakcją `hr * workingday`:
-
-| godzina | średnia, wolne | średnia, robocze | poprawka liniowa | mnożnik Poissona |
-|--------:|----------:|----------:|----------:|----------:|
-| $2$ | $41{,}2$ | $7{,}5$ | $-41$ | $0{,}17$ |
-| $8$ | $79{,}4$ | $350{,}4$ | $+268$ | $4{,}31$ |
-| $13$ | $282{,}3$ | $147{,}0$ | $-138$ | $0{,}51$ |
-| $17$ | $258{,}2$ | $391{,}1$ | $+130$ | $1{,}48$ |
-| $22$ | $100{,}0$ | $106{,}9$ | $+2$ | $1{,}03$ |
-
-. . .
-
-Godzina $8$: **plus** $268$ w każdym miesiącu, **razy** $4{,}3$ -- zimą to mało, latem dużo.
-
-. . .
-
-Pogoda: pochmurno $-6\%$, opady $-44\%$ (bez interakcji $-6{,}5\%$, $-43\%$).\
-Grudzień względem stycznia: $\times2{,}19$ -- sezon czy wzrost systemu?
-
-::: {.notes}
-Tabela z części uczącej; średnie w dwóch pierwszych kolumnach to te
-same punkty co na rysunku profili. Poprawka i mnożnik nie są dokładnie
-różnicą (271 o 8) ani ilorazem (4,41) średnich, bo grupy różnią się
-miesiącem, temperaturą i pogodą.
-Współczynnik przy workingday opisuje teraz tylko godzinę 0 (poziom
-odniesienia): mnożnik 0,39, w modelu liniowym -49. Mnożnik o godzinie h
-to e^{beta_workingday + beta_{hr h : workingday}}.
-Interakcja nie usuwa z modelu liniowego ujemnych prognoz: 659 w części
-uczącej (10,2%), bo poprawki za miesiąc i pogodę nadal się dodają.
-Pogoda: mnożniki 0,939 i 0,559 wobec 0,935 i 0,570 -- prawie bez zmian;
-odczyt jak wcześniej: godziny o tej samej porze, miesiącu, rodzaju dnia
-i temperaturze, porównanie, nie efekt przyczynowy. Temperatura: 2,09
-na całą skalę, 1,17 na 10 stopni (wcześniej 1,18).
-Grudzień: zapytać salę, czemu dwa zimowe miesiące różnią się ponad
-dwukrotnie przy tej samej temperaturze, pogodzie, godzinie i rodzaju
-dnia (bez interakcji 2,18). Odpowiedź: dane obejmują tylko 2011 rok;
-jeśli w ciągu roku systemowi przybywało użytkowników, współczynniki
-miesięcy zawierają ten wzrost razem z sezonem. Z jednego roku nie da
-się ich rozdzielić -- potrzebne byłyby dane z kilku lat (np. cecha
-„numer miesiąca od startu” obok miesiąca kalendarzowego).
-:::
-
-## Który model wybrać?
-
-```{python}
-# Tabela tbl-bikeshare-cv z rozdziału 09: 5-krotna CV na części uczącej, do części
-# walidacyjnych trafiają całe dni, ten sam podział dla wszystkich modeli; kryterium RMSE.
-def model_predictions(data_fit, data_new):
-    preds = {("stała", ""): np.full(len(data_new), data_fit["bikers"].mean())}
-    for kind in ["liniowy", "Poissona"]:
-        for variant, formula in formulas.items():
-            preds[kind, variant] = np.asarray(fit(kind, formula, data_fit).predict(data_new))
-    return preds
-
-
-cv_rows = []
-for fold, (i_fit, i_va) in enumerate(GroupKFold(n_splits=5).split(bikes_tr, groups=bikes_tr["day"])):
-    part_fit, part_va = bikes_tr.iloc[i_fit], bikes_tr.iloc[i_va]
-    y_va = part_va["bikers"].to_numpy()
-    for (kind, variant), mu in model_predictions(part_fit, part_va).items():
-        cv_rows.append({"kind": kind, "variant": variant, "fold": fold,
-                        "RMSE": rmse(y_va, mu), "below_1": np.mean(mu < 1)})
-cv_rows = pd.DataFrame(cv_rows)
-cv_folds = cv_rows.pivot(index=["kind", "variant"], columns="fold", values="RMSE")
-cv_rmse = cv_folds.mean(axis=1)
-chosen = cv_rmse.idxmin()
-
-# Końcowa ocena: modele dopasowane do całej części uczącej, 92 odłożone dni.
-preds_te = model_predictions(bikes_tr, bikes_te)
-mu_te = preds_te[chosen]
-mae_te = {key: np.mean(np.abs(y_te - mu)) for key, mu in preds_te.items()}
-rmse_te = {key: rmse(y_te, mu) for key, mu in preds_te.items()}
-```
-
-Pięciokrotna walidacja krzyżowa na części uczącej, całe dni w częściach
-walidacyjnych. Kryterium: RMSE (szacujemy średnią warunkową).
-
-| RMSE w walidacji krzyżowej | bez interakcji | z interakcją |
-|------------------------------|---------------:|---------------:|
-| prognoza stała | $133{,}3$ | |
-| model liniowy | $75{,}7$ | $58{,}0$ |
-| regresja Poissona | $68{,}5$ | $\mathbf{45{,}6}$ |
-
-. . .
-
-::: {.wniosek}
-Interakcja obniża RMSE o $18$ i $23$, zmiana modelu o $7$ i $12$.
-:::
-
-. . .
-
-Test, $92$ odłożone dni: RMSE $48{,}8$, średni błąd bezwzględny (MAE)
-$31$ przy średniej $144$; prognoza stała: RMSE $135$, MAE $108$.
-
-::: {.notes}
-Kandydaci: prognoza stała (średnia części uczącej, punkt odniesienia)
-i cztery modele. Regresji logarytmu nie ma, bo nie szacuje średniej.
-Podział na części ten sam dla wszystkich modeli (GroupKFold, grupy day),
-bo zadanie to prognoza dla dni niewidzianych.
-Dlaczego RMSE: jest określony dla każdego kandydata (także dla
-ujemnych prognoz modelu liniowego), a jego kwadrat szacuje ryzyko
-przy stracie kwadratowej.
-Regresja Poissona z interakcją wygrywa w każdej z pięciu części:
-RMSE od 40,6 do 49,7; model liniowy z interakcją od 56,6 do 59,2.
-Odczyt tabeli: wiersze -- zmiana modelu, kolumny -- interakcja.
-Poprawy się nie sumują (18 + 7 = 25, a z 75,7 do 45,6 to 30).
-Dewiancja (w książce) daje taką samą kolejność modeli Poissona, ale dla
-modelu liniowego wymaga umowy: ok. 10% jego prognoz w częściach
-walidacyjnych jest mniejszych od 1, a dewiancja nie istnieje dla
-prognozy <= 0 -- dlatego nie była kryterium.
-Test: wybrany model dopasowany do całej części uczącej; pozostałe
-modele w tej samej kolejności co w CV (wyboru nie powtarzamy).
-W CV 45,6, na teście 48,8. MAE to średnia |y_i - mu_i|; 108 to MAE
-prognozy stałej. Średnia prognoz na teście 146,2 wobec obserwowanej
-143,7 -- równość sum dotyczy tylko danych uczących.
-Ocena jest nieco optymistyczna: interakcję wybrano po obliczeniach
-na całym zbiorze, także na dniach testowych.
-:::
-
-## Czy rozkład Poissona opisuje rozrzut?
-
-Przedział predykcji $95\%$: kwantyle rzędu $0{,}025$ i $0{,}975$ rozkładu
-$\operatorname{Poisson}(\widehat\mu)$.
-
-```{python}
-#| fig-alt: "Trzy panele, po jednym dniu testowym: 25 grudnia (iloraz sumy wypożyczeń i sumy prognoz 0,25), 18 września (iloraz 1,01) i 25 stycznia (iloraz 1,56). Na każdym panelu linia prognozy wybranego modelu według godziny, wąski pas przedziałów predykcji 95% wokół niej i punkty obserwowanych liczb wypożyczeń. 25 grudnia wszystkie punkty leżą pod pasem, 25 stycznia większość nad pasem, 18 września punkty leżą po obu stronach pasu, wiele poza nim."
-# Rysunek fig-bikeshare-przedzialy z rozdziału 09: trzy dni testowe o najmniejszym,
-# środkowym i największym ilorazie dobowej sumy wypożyczeń i sumy prognoz.
-lower_te = stats.poisson.ppf(0.025, mu_te)
-upper_te = stats.poisson.ppf(0.975, mu_te)
-inside_te = (y_te >= lower_te) & (y_te <= upper_te)
-days_te = (pd.DataFrame({"day": bikes_te["day"].to_numpy(), "y": y_te, "mu": mu_te})
-           .groupby("day").sum())
-days_te["ratio"] = days_te["y"] / days_te["mu"]
-middle_day = (days_te["ratio"] - days_te["ratio"].median()).abs().idxmin()
-shown_days = [days_te["ratio"].idxmin(), middle_day, days_te["ratio"].idxmax()]
-months_pl = ["stycznia", "lutego", "marca", "kwietnia", "maja", "czerwca", "lipca",
-             "sierpnia", "września", "października", "listopada", "grudnia"]
-fig, axes = plt.subplots(1, 3, figsize=(10, 3.1))
-for ax, day in zip(axes, shown_days):
-    mask = (bikes_te["day"] == day).to_numpy()
-    hour = bikes_te["hr"][mask].astype(int)
-    ax.fill_between(hour, lower_te[mask], upper_te[mask], color=BLUE, alpha=0.3, lw=0)
-    ax.plot(hour, mu_te[mask], color=BLUE, lw=1)
-    ax.scatter(hour, y_te[mask], color="black", s=14, zorder=3)
-    date = pd.Timestamp(2011, 1, 1) + pd.Timedelta(days=int(day) - 1)
-    ratio = f"{days_te['ratio'][day]:.2f}".replace(".", ",")
-    ax.set_title(f"{date.day} {months_pl[date.month - 1]}\nsuma dnia: {ratio} prognozy",
-                 fontsize=11)
-    ax.set(xlabel="godzina", xticks=range(0, 24, 4))
-axes[0].set_ylabel("liczba wypożyczeń")
-plt.tight_layout()
-plt.show()
-
-# Dyspersja: średni kwadrat reszty Pearsona wybranego modelu, część ucząca.
-chosen_model = models[chosen]
-pearson_tr = (y_tr - chosen_model.fittedvalues) / np.sqrt(chosen_model.fittedvalues)
-phi_hat = np.sum(pearson_tr ** 2) / (len(y_tr) - len(chosen_model.params))
-```
-
-. . .
-
-::: {.wniosek}
-W przedziałach leży **$54\%$** obserwacji testowych zamiast $95\%$.
-:::
-
-. . .
-
-Średni kwadrat reszty Pearsona $(y_i-\widehat\mu_i)/\sqrt{\widehat\mu_i}$:
-$\widehat\phi=10{,}5$ zamiast $1$.\
-Średnią model przewiduje trafnie, rozrzutu -- nie.
-
-::: {.notes}
-Najpierw zapytać salę: ile punktów leży w pasie? Po której stronie
-prognozy leżą punkty z jednego dnia?
-Przykład przedziału: przy mu = 400 od 361 do 440. Rozkład dyskretny,
-więc prawdopodobieństwo przedziału nieco ponad 0,95.
-Dni wybrane według ilorazu sumy dobowej wypożyczeń i sumy prognoz.
-25 grudnia (niedziela, Boże Narodzenie): wszystkie 23 godziny poniżej
-przedziałów, suma 754 wobec prognozy 3051 -- model nie ma cechy
-„święto”. 25 stycznia (wtorek): 15 z 23 godzin powyżej. Nawet
-18 września, gdy suma zgadza się z prognozą co do 1%, poza
-przedziałami 9 z 24 godzin. Całość: 25% obserwacji poniżej, 21%
-powyżej przedziałów.
-Nawiązanie do rozkładu Poissona: pasuje przy niezależnych okazjach.
-Godziny jednego dnia nie są niezależne -- o całym dniu decyduje
-nieobserwowany poziom ruchu (święto, wydarzenie, pogoda dokładniej niż
-trzy kategorie). Gdyby były niezależne, odchylenie sumy dobowej przy
-prognozie ok. 3800 byłoby sqrt(3800) = 62, niecałe 2%; tymczasem w
-ponad połowie dni testowych suma różni się od prognozy o ponad 10%.
-phi = suma r_i^2 / (n - d), d = 62 współczynniki, część ucząca.
-Reszta Pearsona r_i to błąd prognozy podzielony przez odchylenie
-sqrt(mu_i), które przypisuje mu model; przy trafnym rozkładzie phi
-bliskie 1. 10,5: kwadrat błędu przeciętnie ponad 10 razy większy od
-wariancji założonej w modelu -- nadmierna dyspersja.
-Czego to nie podważa: RMSE, MAE, dewiancja na teście porównują
-prognozy z obserwacjami i nie korzystają z założenia o wariancji.
-Co podważa: prawdopodobieństwa i kwantyle (wynik przekracza kwantyl
-0,95 w co czwartej godzinie testowej -- zapas rowerów wystarczałby
-w 3 godzinach na 4, nie w 19 na 20) oraz błędy standardowe
-współczynników z programu (zakładają wariancję = średnia
-i niezależność obserwacji). Dlatego tabele nie miały błędów
-standardowych. Przedziały Walda, błędy standardowe przy innych
-założeniach o kowariancji i rozkład ujemny dwumianowy -- w książce
-(rozszerzenia o wnioskowaniu w GLM i o nadmiernej dyspersji).
-:::
-
-# Uogólniony model liniowy
-
-## Trzy modele, jeden układ
-
-Regresja liniowa z błędem normalnym:
-$Y\mid\X=\x\sim\Nrozk(s_{\bbeta}(\x),\sigma^2)$.
-
-```{=html}
-<style>
-.reveal table.glm-trzy-modele th, .reveal table.glm-trzy-modele td {
-  padding: 0.12em 0.25em; text-align: center; vertical-align: middle; }
-.reveal table.glm-trzy-modele td:first-child { text-align: left; white-space: nowrap; }
-</style>
-<table class="glm-trzy-modele">
-<thead>
-<tr><th>regresja</th><th>liniowa</th><th>logistyczna</th><th>Poissona</th></tr>
-</thead>
-<tbody>
-<tr><td>rozkład wyniku</td><td>\(\Nrozk(\mu,\sigma^2)\)</td><td>\(\operatorname{Bernoulli}(\mu)\)</td><td>\(\operatorname{Poisson}(\mu)\)</td></tr>
-<tr class="fragment" data-fragment-index="1"><td>zakres średniej \(\mu\)</td><td>\(\R\)</td><td>\((0,1)\)</td><td>\((0,\infty)\)</td></tr>
-<tr class="fragment" data-fragment-index="2"><td>przekształcenie \(\mu\) równe \(s\)</td><td>\(\mu\)</td><td>\(\log\frac{\mu}{1-\mu}\)</td><td>\(\log\mu\)</td></tr>
-<tr class="fragment" data-fragment-index="2"><td>średnia jako funkcja \(s\)</td><td>\(s\)</td><td>\(\frac{1}{1+e^{-s}}\)</td><td>\(e^{s}\)</td></tr>
-<tr class="fragment" data-fragment-index="3"><td>wariancja wyniku</td><td>\(\sigma^2\)</td><td>\(\mu(1-\mu)\)</td><td>\(\mu\)</td></tr>
-<tr class="fragment" data-fragment-index="4"><td>strata</td><td>\(\tfrac12(y-\mu)^2\)</td><td>\(\begin{gathered}-y\log\mu\\[-2pt]{}-(1-y)\log(1-\mu)\end{gathered}\)</td><td>\(\mu-y\log\mu\)</td></tr>
-</tbody>
-</table>
-```
-
-::: {.fragment fragment-index=5}
-::: {.wniosek}
-Strata: ujemny logarytm prawdopodobieństwa obserwacji.
-:::
-:::
-
-::: {.notes}
-W każdej kolumnie mu to średnia wyniku przy ustalonych cechach,
-s -- wartość funkcji liniowej cech.
-Tabela tbl-glm-trzy-modele z rozdziału, bez dwóch ostatnich wierszy
-(pierwsza i druga pochodna straty względem s) -- wracają na kolejnych
-slajdach przy wspólnym równaniu dla trzech modeli.
-Wspólna budowa: rozkład wyniku przy ustalonych cechach, przekształcenie
-jego średniej równe funkcji liniowej cech, współczynniki z metody
-największej wiarygodności. Regresja liniowa mieści się w tym opisie,
-jeśli błąd ma rozkład normalny; MNW daje wtedy estymator OLS.
-W modelu logistycznym średnią jest prawdopodobieństwo, wcześniej
-oznaczane q (tu mu, żeby kolumny były jednolite); wiersze 3--4 dla
-logistycznej i Poissona to zestawienie z definicji modelu Poissona
-(logit/sigmoida, logarytm/funkcja wykładnicza), teraz z kolumną
-liniową: przekształcenie i jego odwrotność to identyczność.
-Zakres średniej: przekształcenie przeprowadza go na całą prostą R,
-bo tam leży s.
-Wariancja: w liniowej stała, niezależna od mu; w logistycznej
-i Poissona wyznaczona przez średnią -- nie ma osobnego parametru
-rozrzutu (stąd nadmierna dyspersja w Bikeshare).
-Strata: ujemny logarytm prawdopodobieństwa jednej obserwacji (w liniowej:
-gęstości) po pominięciu składników niezależnych od beta; w pierwszej
-kolumnie dodatkowo pomnożona przez sigma^2, co nie zmienia minimum.
-Kolejno: kwadratowa (MNW = OLS), log-loss, mu - y log mu.
-:::
-
-## Trzy składniki modelu
-
-::: {.definicja}
-**Uogólniony model liniowy** (ang. *generalized linear model*, GLM):
-
-1. rozkład wyniku przy ustalonych cechach, wyznaczony przez średnią
-   $\mu$ i co najwyżej jeden parametr wspólny dla obserwacji
-   (jak $\sigma^2$);
-2. funkcja liniowa cech $s_{\bbeta}(\x)=\beta_0+\sum_{j=1}^p\beta_jx_j$;
-3. **funkcja łącząca** $g$, ściśle monotoniczna i różniczkowalna:
-   $$
-   g(\mu_{\bbeta}(\x))=s_{\bbeta}(\x),
-   \qquad
-   \mu_{\bbeta}(\x)=\E[Y\mid\X=\x].
-   $$
-:::
-
-. . .
-
-- Funkcje łączące: regresja liniowa -- identyczność, logistyczna --
-  logit, Poissona -- logarytm. Wszystkie trzy są rosnące.
-- $g$ przeprowadza zakres średniej na całą prostą, więc prognoza
-  $\mu_{\bbeta}(\x)=g^{-1}(s_{\bbeta}(\x))$ nie wychodzi poza zakres.
-
-::: {.notes}
-Schemat: Nelder i Wedderburn (1972). Rozdział, sekcja „Trzy składniki
-modelu”.
-Ad 1: u Neldera i Wedderburna rozkład pochodzi z rodziny wykładniczej
-(normalny, Bernoulliego, dwumianowy, Poissona, gamma) -- definicja
-w rozszerzeniu w książce. Parametr wspólny: sigma^2 w normalnym;
-w Bernoullim i Poissonie go nie ma, wariancję wyznacza średnia.
-Ad 2: w literaturze o GLM funkcję liniową nazywa się predyktorem
-liniowym i oznacza eta; u nas eta to prawdopodobieństwo warunkowe,
-więc zostajemy przy s.
-Ad 3: definicja dopuszcza też funkcje malejące, np. g(mu) = 1/mu dla
-dodatniej średniej. Wiersz „średnia jako funkcja s” z poprzedniego
-slajdu to funkcje odwrotne g^{-1}: identyczność, sigmoida, exp.
-Prognoza ujemna w modelu liniowym dla Bikeshare: identyczność nie
-pilnuje zakresu (0, inf); logarytm pilnuje.
-Regresja liniowa w tym schemacie to model z rozkładem normalnym --
-założenie mocniejsze niż w rozdziale o regresji liniowej (OLS nie
-wymaga rozkładu, twierdzenie o momentach korzysta tylko z Z1 i Z2).
-Współczynniki: metoda największej wiarygodności, jak w W7 i dla
-modelu Poissona.
-Kanoniczność (jedno zdanie, ustnie): funkcje łączące z tabeli są
-kanoniczne dla swoich rozkładów -- pochodna średniej względem s równa
-się funkcji wariancji V(mu) (1, mu(1-mu), mu); szczegóły w książce,
-sekcja „Kanoniczna funkcja łącząca”.
-:::
-
-## Jedno równanie dla trzech modeli
-
-```{=html}
-<table class="glm-trzy-modele">
-<thead>
-<tr><th>regresja</th><th>liniowa</th><th>logistyczna</th><th>Poissona</th></tr>
-</thead>
-<tbody>
-<tr><td>pochodna straty względem \(s\)</td><td>\(\mu-y\)</td><td>\(\mu-y\)</td><td>\(\mu-y\)</td></tr>
-</tbody>
-</table>
-```
-
-Stąd w minimum, w każdym z trzech modeli, przy
-$\mu_i=g^{-1}(\tilde\x_i^\top\bbeta)$:
-$$
-\X^\top(\boldsymbol\mu-\y)=\mathbf 0.
-$$
-
-- Identyczność: $\boldsymbol\mu=\X\bbeta$ -- równania normalne
-  $\X^\top\X\bbeta=\X^\top\y$.
-- Logit, logarytm: $\boldsymbol\mu$ nieliniowe w $\bbeta$, iteracje.
-
-. . .
-
-W kodzie jedna funkcja, zmienia się tylko `family`:
-
-```python
-data = bikes_tr.assign(busy=(bikes_tr["bikers"] > 200).astype(int))
-smf.glm("bikers ~ " + features, data, family=sm.families.Gaussian()).fit()  # identyczność
-smf.glm("busy ~ " + features, data, family=sm.families.Binomial()).fit()    # logit
-smf.glm("bikers ~ " + features, data, family=sm.families.Poisson()).fit()   # logarytm
-```
-
-```{python}
-# Kod ze slajdu: trzy modele GLM z tymi samymi cechami, różne rodziny.
-# busy = 1, gdy w godzinie było ponad 200 wypożyczeń.
-glm_data = bikes_tr.assign(busy=(bikes_tr["bikers"] > 200).astype(int))
-glm_fits = {name: smf.glm(outcome + " ~ " + features, glm_data, family=family).fit()
-            for name, outcome, family in [("liniowa", "bikers", sm.families.Gaussian()),
-                                          ("logistyczna", "busy", sm.families.Binomial()),
-                                          ("Poissona", "bikers", sm.families.Poisson())]}
-# Gradient X^T(mu - y)/n w punkcie dopasowania, dla każdego modelu.
-glm_grad = {name: m.model.exog.T @ (m.fittedvalues - m.model.endog) / m.nobs
-            for name, m in glm_fits.items()}
-```
-
-::: {.notes}
-Na slajdzie o dopasowaniu modelu Poissona był już ten układ i zgodność
-z regresją logistyczną (W7) i równaniami normalnymi (W4); tu wyjaśnienie,
-skąd ta zgodność: wszystkie trzy straty mają względem s tę samą
-pochodną mu - y. To dwa ostatnie wiersze tabeli tbl-glm-trzy-modele
-z rozdziału, pominięte na slajdzie z tabelą.
-Na tablicy, reguła łańcuchowa: s_i = x~_i^T beta, więc pochodna straty
-i-tej obserwacji po beta to x~_i (mu_i - y_i); po uśrednieniu
-X^T(mu - y)/n. Pochodne względem s sprawdzić w każdej kolumnie:
-(1/2)(y - s)^2 -> s - y; log-loss z mu = sigma(s) -> sigma(s) - y;
-e^s - y s -> e^s - y.
-Kanoniczność, jedno zdanie: mu - y wychodzi wszędzie dlatego, że
-funkcje łączące z tabeli są kanoniczne dla swoich rozkładów
-(d mu / ds = V(mu)); przy innej, np. probit, pojawia się czynnik
-zależny od s -- szczegóły w książce.
-Druga pochodna straty względem s: 1, mu(1 - mu), mu (ostatni wiersz
-tabeli w rozdziale) -- dodatnia, więc strata wypukła we wszystkich
-trzech; hesjan X^T W X / n, w liniowej W = I.
-Identyczność: mu = X beta, układ X^T X beta = X^T y, wzór zamknięty.
-Logit i logarytm: mu_i nieliniowe w beta -- metoda Newtona (IRLS),
-każdy krok to ważona regresja liniowa; szczegóły w książce.
-Wspólna konsekwencja równania wyrazu wolnego: suma prognoz równa sumie
-obserwacji we wszystkich trzech; w logistycznej średnie
-prawdopodobieństwo = odsetek jedynek (tu godziny z ponad 200
-wypożyczeniami: 27%).
-Kod: domyślne funkcje łączące rodzin Gaussian, Binomial, Poisson to
-identyczność, logit, logarytm (te z tabeli). Gaussian daje te same
-współczynniki co smf.ols. Binomial wymaga wyniku 0/1 jako liczby --
-kolumna logiczna w formule zostałaby potraktowana jak kategoria.
-:::
-
-## Co wyznacza funkcja łącząca, a co rozkład?
 
 :::: {.columns}
-::: {.column .karta width="50%"}
-**Funkcja łącząca $g$**
+::: {.column width="54%"}
+*Bikeshare*: rowery miejskie w Waszyngtonie,
+$`{python} num(n_hours)`$ godzin z 2011 roku. Wynik `bikers`
+-- liczba wypożyczeń w godzinie.
 
-- odczyt: przyrost średniej $\beta_j$ (identyczność), mnożnik szansy
-  $e^{\beta_j}$ (logit), mnożnik średniej $e^{\beta_j}$ (logarytm)
-- „bez interakcji” na skali $g(\mu)$: dzień roboczy o godzinie $8$
-  to $+268$ albo $\times4{,}3$
+::: {.fragment}
+1. Ilu wypożyczeń spodziewać się w danej godzinie?
+2. O ile procent zmienia je pogoda?
+
+Szukamy $\fopt(\x)=\E[Y\mid\X=\x]$.
+:::
 :::
 
-::: {.column .karta width="50%"}
-**Rozkład**
-
-- strata: jak liczą się błędy
-- rozrzut: wariancja, kwantyle, przedziały predykcji
-- *Bikeshare*: średnia trafna, wariancja $10{,}5$ razy większa niż
-  w modelu, pokrycie $54\%$
+::: {.column width="46%"}
+```{python}
+#| fig-alt: "Histogram liczby wypożyczeń w godzinie, część ucząca. Wartości są całkowite, od 1 do ponad 600. Najwyższy słupek leży przy najmniejszych wartościach, poniżej 20; dalej słupki stopniowo maleją, z długim ogonem w prawo. Przerywana linia średniej leży około 144."
+fig, ax = plt.subplots(figsize=(4.4, 3.5))
+ax.hist(y_tr, bins=np.arange(0, y_tr.max() + 20, 20), color=GREY, edgecolor="white")
+ax.axvline(y_tr.mean(), color="black", ls="--", lw=1.5, label="średnia")
+ax.set(xlabel="wypożyczenia w godzinie", ylabel="liczba godzin")
+ax.legend(loc="upper right", frameon=False)
+plt.tight_layout()
+plt.show()
+```
 :::
 ::::
 
-. . .
-
-::: {.wniosek}
-$g(\E[Y\mid\X=\x])\ne\E[g(Y)\mid\X=\x]$: regresja $\log Y$ to nie
-GLM z $g=\log$, stąd średnia zaniżona o $9\%$.
+::: {.fragment}
+Cechy: godzina, dzień roboczy, miesiąc, temperatura, pogoda.
+Do testu odkładamy **całe dni**: $`{python} num(n_days_te)`$
+z $`{python} num(n_days)`$.
 :::
 
 ::: {.notes}
-Slajd podsumowujący blok; rozdział, sekcja „Co wyznacza funkcja łącząca,
-a co rozkład”. Najpierw zapytać salę: które z dotychczasowych wniosków
-o Bikeshare zależały od rozkładu Poissona, a które tylko od logarytmu?
-Lewa kolumna. Mnożnik e^{beta_j Delta} wyprowadziliśmy z samej równości
-log mu = s, bez rozkładu Poissona -- każdy model z logarytmiczną funkcją
-łączącą ma ten sam odczyt (np. rozkład gamma z logarytmem dla kosztów
-albo czasów trwania, odchylenie proporcjonalne do średniej). Logit:
-mnożnik szansy, jak w regresji logistycznej. Identyczność: przyrost
-średniej, jak w regresji liniowej.
-„Bez interakcji” znaczy co innego przy różnych g: przy identyczności
-dzień roboczy dodaje tę samą poprawkę o każdej godzinie i w każdym
-miesiącu, przy logarytmie mnoży średnią przez ten sam czynnik, przy
-logicie mnoży szansę. Model bez interakcji w jednej skali ma interakcję
-w drugiej. Liczby z tabeli przy slajdzie o interakcji (model z hr *
-workingday, godzina 8): +268 w modelu liniowym, x4,3 w modelu Poissona.
-Na skali g(mu) model jest liniowy względem parametrów, więc cechy
-jakościowe, interakcje, wielomiany i kary działają jak w regresji
-liniowej i logistycznej.
-Prawa kolumna. Strata: w regresji liniowej każdy błąd waży tyle samo,
-w regresji Poissona błąd liczy się w stosunku do wariancji mu (dewiancja
--- w książce). Rozkład ustala też, co model mówi o rozrzucie: wariancja
-mu, kwantyle, przedziały. W Bikeshare średnia trafna (RMSE na teście
-48,8, suma prognoz = suma obserwacji), a phi = 10,5 i pokrycie 54%
-zamiast 95%: zawiodło założenie o rozkładzie, nie funkcja łącząca.
-Rozkład i funkcję łączącą wybiera się osobno; para z tabeli to pary
-kanoniczne, ale nie jest to wymóg.
-Wniosek: nawiązanie do pytania o regresję log Y z początku wykładu.
-Tam log Y z identycznością (OLS), tu log E[Y | x] = s. Z nierówności
-Jensena e^{E log Y} <= E Y, stąd prognozy o 9% za niskie; model
-Poissona odtwarza sumę obserwacji dokładnie. Wynik binarny nie zostawia
-wyboru: logit 0 i 1 nie istnieje, więc przekształcić można tylko
-średnią -- tak samo log dla liczby zdarzeń równej 0.
+Dane: Capital Bikeshare, fragment zbioru Bike Sharing (2011--2012),
+w wersji z ISLP. Brakuje 115 godzin roku, głównie między 2 a 5 w nocy;
+zer w pliku nie ma, więc wnioski dotyczą godzin zarejestrowanych.
+Silne opady wystąpiły w jednej godzinie -- połączone ze słabymi
+w kategorię „opady”. Dlaczego całe dni: godziny jednego dnia mają
+podobną pogodę i ruch, także z przyczyn spoza cech; losowanie godzin
+oceniałoby model na dniach, które częściowo widział. Histogram i dalsze
+rysunki: tylko część ucząca (273 dni). Pytanie: czy rozkład normalny
+pasuje do tego histogramu?
 :::
 
-## Wracamy do pytań ze wstępu
-
-**1. Ilu wypożyczeń należy się spodziewać w danej godzinie?**\
-Regresja Poissona z interakcją `hr * workingday`, $92$ odłożone dni:
-średni błąd bezwzględny $31$ przy średniej $144$.
-
-. . .
-
-**2. O ile procent zmienia je pogoda?**\
-Pochmurno $-6\%$, opady $-44\%$ względem pogodnie -- porównanie godzin
-o tych samych pozostałych cechach, nie efekt przyczynowy; bez oceny
-niepewności.
-
-. . .
-
-**3. Czy rozkład Poissona opisuje rozrzut wokół średniej?**\
-Nie: w przedziałach predykcji $95\%$ leży $54\%$ obserwacji testowych.
-
-. . .
-
-::: {.wniosek}
-Logarytm średniej dał trafne prognozy i mnożniki, rozkład Poissona --
-zbyt wąski rozrzut.
-:::
-
-::: {.notes}
-Odpowiedzi jak w rozdziale, akapit „Wróćmy do pytań ze wstępu” na końcu
-sekcji o danych Bikeshare. Pytania 1 i 2 są dosłownie ze slajdu
-otwierającego wykład; trzecie pojawiło się po drodze (slajd o rozrzucie).
-1. Wybrany w walidacji krzyżowej model, ocena na teście: RMSE 48,8,
-MAE 31; prognoza stała ma MAE 108. Większą część poprawy względem
-modelu liniowego z początku wykładu dało rozróżnienie profili
-godzinowych (interakcja), mniejszą zmiana modelu. Model Poissona nie
-daje prognoz ujemnych.
-2. Mnożniki z modelu z interakcją: 0,939 i 0,559 (bez interakcji
--6,5% i -43%, prawie to samo). Porównanie godzin o tej samej porze,
-miesiącu, rodzaju dnia i temperaturze; pogoda może iść w parze
-z czynnikami spoza cech. Niepewności nie podajemy, bo błędy standardowe
-z programu zakładają wariancję równą średniej i niezależne godziny --
-po odpowiedzi 3 wiemy, że oba założenia zawodzą (przedziały Walda
-i inne założenia o kowariancji -- w książce).
-3. 25% obserwacji testowych poniżej przedziałów, 21% powyżej;
-phi = 10,5. Przyczyna: godziny jednego dnia nie są niezależne
-(nieobserwowany poziom ruchu dnia).
-Wniosek łączy się z poprzednim slajdem: średnia i mnożniki zależą od
-funkcji łączącej, rozrzut -- od rozkładu.
-:::
+## Rytm dnia
 
 ```{python}
-#| include: false
-# Kontrola zgodności liczb podanych w tekście slajdów z obliczeniami (i z rozdziałem 09).
-assert (bikes_tr["day"].nunique(), bikes_te["day"].nunique()) == (273, 92)
-assert len(ols.params) == 39 and len(pois_int.params) == 62
-# KONTROLA -- kolejne asercje dopisują autorzy slajdów.
-# Slajd 1: zakres i średnia wyniku, liczba dni i godzin w teście, dni robocze (notatki).
-assert (bikes["bikers"].min(), bikes["bikers"].max()) == (1, 651)
-assert round(bikes["bikers"].mean()) == 144 and bikes["bikers"].median() == 109
-assert bikes["day"].nunique() == 365 and len(bikes_te) == 2177
-assert bikes.groupby("day")["workingday"].first().sum() == 250
-# Slajd 2: prognozy ujemne, najniższa prognoza, odchylenie reszt w grupach (także notatki).
-assert neg_ols.sum() == 606 and round(100 * neg_ols.mean(), 1) == 9.4
-assert round(pred_ols.min()) == -135 and lowest_ols["bikers"] == 1
-assert (lowest_ols["hr"], lowest_ols["mnth"], lowest_ols["pogoda"],
-        lowest_ols["workingday"]) == (3, "Jan", "opady", 1)
-assert round(bikes_tr.loc[neg_ols, "hr"].astype(int).le(6).mean(), 1) == 0.9
-assert round(bikes_tr.loc[neg_ols, "mnth"].isin(["Jan", "Feb", "March"]).mean(), 2) == 0.73
-assert [round(v) for v in resid_by_group["std"]] == [27, 32, 65, 97, 127]
-assert [round(v) for v in resid_by_group["mean"].iloc[[0, -1]]] == [53, 34]
-# Slajd 3: różnica godzin 17 i 3 w modelu i w danych, średnie miesięczne (także notatki).
-assert round(hr_gap_ols) == 329
-assert [round(v) for v in hr_gap_data[["Jan", "July"]]] == [117, 409]
-assert [round(v) for v in month_means[["Jan", "July"]]] == [54, 187]
-assert [round(v) for v in month_hour_means.loc[["Jan", "July"], 3]] == [5, 16]
-assert [round(v) for v in month_hour_means.loc[["Jan", "July"], 17]] == [122, 425]
-assert month_means["July"] / month_means["Jan"] > 3
-assert round(month_means["July"] / month_means["Jan"], 1) == 3.5
-assert round(hr_gap_data["July"] / hr_gap_data["Jan"], 1) == 3.5
-hour_counts = bikes_tr.groupby(["mnth", "hr"], observed=True).size().unstack()
-assert hour_counts.loc["Jan", [3, 17]].tolist() == [14, 21]
-assert hour_counts.loc["July", [3, 17]].tolist() == [23, 23]
-assert [round(v) for v in (month_hour_means[17] / month_hour_means[3])[["Jan", "July"]]] == [23, 27]
-# Slajd 4: regresja logarytmu zaniża średnią (także notatki: OLS dla Y, grupy pogody, e^(s^2/2)).
-assert round(y_tr.mean()) == 144 and round(pred_log.mean()) == 131
-assert round(-100 * log_gap) == 9 and round(ols.fittedvalues.mean()) == 144
-assert round(np.exp(ols_log.mse_resid / 2), 2) == 1.21
-assert [round(-100 * (pred_log[bikes_tr["pogoda"] == w].mean()
-                      / bikes_tr.loc[bikes_tr["pogoda"] == w, "bikers"].mean() - 1))
-        for w in ["pogodnie", "pochmurno", "opady"]] == [8, 10, 21]
-assert (bikes["bikers"] > 0).all()
-# Slajd 5: liczby z notatek o rozkładzie Poissona (rozdział 09, za rysunkiem fig-poisson-rozklady).
-assert poisson_mus == [2, 10, 50]
-assert round(stats.poisson(2).pmf(0), 3) == 0.135
-assert round(stats.poisson(2).sf(5), 3) == 0.017
-assert round(np.sqrt(50), 1) == 7.1
-assert round(stats.poisson(50).cdf(64) - stats.poisson(50).cdf(36), 2) == 0.95
-assert round(stats.poisson(50).cdf(29), 3) == 0.001
-# Slajd 6: model Poissona z tymi samymi cechami co liniowy (notatki), średnie dodatnie.
-assert len(pois.params) == len(ols.params) == 39
-assert (pois.fittedvalues > 0).all()
-# Slajd 7: mnożnik dla pochmurno, średnie przed i po, zmiana liczby wypożyczeń i poprawka OLS (notatki).
-assert round(beta_cloudy, 3) == -0.067 and round(mult_cloudy, 3) == 0.935
-assert [round(v, d) for v, d in zip(mult_cloudy * base_means, [2, 1, 0])] == [1.87, 18.7, 187]
-assert [round(v, 2) for v in (mult_cloudy - 1) * base_means] == [-0.13, -1.31, -13.05]
-assert round(ols.params["pogoda[T.pochmurno]"], 1) == -11.8
-# Slajd 8: opady -- współczynnik, mnożnik, procenty przybliżone i dokładne (także notatki).
-assert round(beta_rain, 3) == -0.563 and round(mult_rain, 3) == 0.570
-assert round(100 * beta_rain, 1) == -56.3 and round(100 * (mult_rain - 1), 1) == -43.0
-assert round(100 * beta_cloudy, 1) == -6.7 and round(100 * (mult_cloudy - 1), 1) == -6.5
-assert round(mult_cloudy - 1 - beta_cloudy, 3) == 0.002 and round(mult_rain - 1 - beta_rain, 2) == 0.13
-assert round(100 * (np.exp(-beta_rain) - 1)) == 76
-# Slajd 9: llf w statsmodels = -n J - suma log y_i!; strata 5 - 5 log 5 (notatki).
-from scipy.special import gammaln
-mu_tr = pois.fittedvalues.to_numpy()
-J_pois = np.mean(mu_tr - y_tr * np.log(mu_tr))
-assert np.isclose(pois.llf, -len(y_tr) * J_pois - gammaln(y_tr + 1).sum())
-assert round(5 - 5 * np.log(5), 2) == -3.05
-# Slajd 10: gradient zerowy w minimum, średnie w tabeli, sumy, IRLS i godzina 8 (notatki).
-X_tr = pois.model.exog
-assert (X_tr[:, 0] == 1).all()
-assert np.abs(X_tr.T @ (mu_tr - y_tr) / len(y_tr)).max() < 1e-8
-assert np.allclose(mean_table["obserwowana"], mean_table["Poisson"])
-assert [round(v, 1) for v in mean_table["obserwowana"]] == [143.8, 87.6]
-assert [round(v, 1) for v in mean_table["regresja logarytmu"]] == [131.0, 69.1]
-assert [round(100 * (r / o - 1)) for r, o in
-        zip(mean_table["regresja logarytmu"], mean_table["obserwowana"])] == [-9, -21]
-assert y_tr.sum() == 930175 and round(mu_tr.sum()) == 930175
-assert pois.fit_history["iteration"] == 7
-hr8 = bikes_tr["hr"] == 8
-assert [round(v) for v in [y_tr[hr8 & (bikes_tr["workingday"] == w)].mean() for w in [1, 0]]] == [350, 79]
-assert [round(pred_pois[hr8 & (bikes_tr["workingday"] == w)].mean()) for w in [1, 0]] == [268, 267]
-# Slajd 11: mnożniki średniej, skala temp, iloraz opady/pochmurno i model liniowy (notatki).
-assert round(beta_workday, 3) == -0.019 and round(mult_workday, 3) == 0.981
-assert round(100 * (mult_workday - 1), 1) == -1.9
-assert round(beta_temp, 3) == 0.769 and round(beta_temp / 47, 3) == 0.016
-assert round(10 * beta_temp / 47, 3) == 0.164
-assert round(mult_temp_1, 4) == 1.0165 and round(mult_temp_10, 2) == 1.18
-assert round(100 * (mult_temp_10 - 1)) == 18 and round(np.exp(beta_temp), 2) == 2.16
-assert round(100 * (mult_rain - 1)) == -43
-assert round(mult_rain / mult_cloudy, 2) == 0.61 and round(100 * (1 - mult_rain / mult_cloudy)) == 39
-assert round(ols.params["temp"] / 47, 2) == 3.25 and round(ols.params["workingday"], 1) == -3.7
-assert 0 <= bikes["temp"].min() and bikes["temp"].max() <= 1
-# Slajd 12: najniższa prognoza liniowa w modelu Poissona, godzina 17 w obu modelach, iloraz godzin.
-assert round(lowest_pois, 1) == 2.2 and round(lowest_pois, 2) == 2.16
-assert round(ols_hr17) == 195 and round(pois_hr17) == 75
-assert np.isclose(ols_hr17 - pred_ols.min(), hr_gap_ols)
-assert np.isclose(pois_hr17 / lowest_pois, mult_hr17_3)
-assert round(beta_hr17, 3) == 2.087 and round(beta_hr3, 3) == -1.464
-assert round(mult_hr17_3) == 35
-# Slajd 13: profile godzinowe -- godzina 13, liczba współczynników, linia z interakcją przez punkty (także notatki).
-assert [round(v) for v in profiles.loc[(0, 13)]] == [282, 188, 282]
-assert [round(v) for v in profiles.loc[(1, 13)]] == [147, 188, 147]
-assert [round(v, 1) for v in profiles.loc[[(0, 13), (1, 13)], "no_int"]] == [188.1, 188.3]
-assert len(pois.params) == 39 and len(pois_int.params) == 62 and len(profiles) == 48
-assert np.allclose(profiles["bikers"], profiles["with_int"])
-assert [round(v) for v in profiles.loc[(0, 8), ["bikers", "no_int"]]] == [79, 267]
-assert [round(v) for v in profiles.loc[(1, 8), ["bikers", "no_int"]]] == [350, 268]
-assert [round(v) for v in profiles.loc[(0, 2), ["bikers", "no_int"]]] == [41, 18]
-assert (profiles["bikers"] - profiles["no_int"]).abs().idxmax() == (0, 8)
-assert profiles.to_numpy().max() < 420
-# Slajd 14: dzień roboczy w modelach z interakcją, mnożniki pogody i grudnia (także notatki).
-assert [round(v, 1) for v in hour_day_means.loc[selected_hours, 0]] == [41.2, 79.4, 282.3, 258.2, 100.0]
-assert [round(v, 1) for v in hour_day_means.loc[selected_hours, 1]] == [7.5, 350.4, 147.0, 391.1, 106.9]
-assert [round(v) for v in workday_shift_ols] == [-41, 268, -138, 130, 2]
-assert [round(v, 2) for v in workday_mult_pois] == [0.17, 4.31, 0.51, 1.48, 1.03]
-assert round(workday_mult_pois[8], 1) == 4.3
-assert round(hour_day_means.loc[8, 1] - hour_day_means.loc[8, 0]) == 271
-assert round(hour_day_means.loc[8, 1] / hour_day_means.loc[8, 0], 2) == 4.41
-assert round(mult_int["workingday"], 2) == 0.39 and round(ols_int.params["workingday"]) == -49
-assert (ols_int.fittedvalues < 0).sum() == 659
-assert round(100 * (ols_int.fittedvalues < 0).mean(), 1) == 10.2
-assert [round(v, 3) for v in mult_int[["pogoda[T.pochmurno]", "pogoda[T.opady]"]]] == [0.939, 0.559]
-assert [round(100 * (v - 1)) for v in mult_int[["pogoda[T.pochmurno]", "pogoda[T.opady]"]]] == [-6, -44]
-assert round(mult_int["temp"], 2) == 2.09
-assert round(np.exp(10 * pois_int.params["temp"] / 47), 2) == 1.17
-assert round(mult_int["mnth[T.Dec]"], 2) == 2.19 and round(np.exp(pois.params["mnth[T.Dec]"]), 2) == 2.18
-# Slajd 15: tabela CV, wybór, poprawy, ocena na teście (także notatki).
-assert chosen == ("Poissona", "z interakcją")
-assert [round(cv_rmse[k], 1) for k in [("stała", ""), ("liniowy", "bez interakcji"),
-        ("liniowy", "z interakcją"), ("Poissona", "bez interakcji"),
-        ("Poissona", "z interakcją")]] == [133.3, 75.7, 58.0, 68.5, 45.6]
-cv_lin, cv_pois = cv_rmse["liniowy"], cv_rmse["Poissona"]
-assert [round(v) for v in [cv_lin.iloc[0] - cv_lin.iloc[1], cv_pois.iloc[0] - cv_pois.iloc[1]]] == [18, 23]
-assert [round(v) for v in [cv_lin.iloc[0] - cv_pois.iloc[0], cv_lin.iloc[1] - cv_pois.iloc[1]]] == [7, 12]
-assert list(cv_lin.index) == list(cv_pois.index) == ["bez interakcji", "z interakcją"]
-assert (cv_folds.idxmin() == chosen).all()
-assert [round(v, 1) for v in cv_folds.loc[chosen].agg(["min", "max"])] == [40.6, 49.7]
-assert [round(v, 1) for v in cv_folds.loc[("liniowy", "z interakcją")].agg(["min", "max"])] == [56.6, 59.2]
-assert round(100 * cv_rows.loc[cv_rows["kind"] == "liniowy", "below_1"].mean()) == 10
-assert bikes_te["day"].nunique() == 92
-assert round(rmse_te[chosen], 1) == 48.8 and round(mae_te[chosen]) == 31
-assert round(y_te.mean()) == 144 and round(mu_te.mean(), 1) == 146.2 and round(y_te.mean(), 1) == 143.7
-assert round(rmse_te[("stała", "")]) == 135 and round(mae_te[("stała", "")]) == 108
-assert pd.Series(rmse_te).sort_values().index.tolist() == cv_rmse.sort_values().index.tolist()
-# Slajd 16: pokrycie przedziałów 95%, dyspersja, trzy dni z rysunku (także notatki).
-assert round(100 * inside_te.mean()) == 54
-assert [round(100 * np.mean(v)) for v in [y_te < lower_te, y_te > upper_te]] == [25, 21]
-assert round(100 * np.mean(y_te > stats.poisson.ppf(0.95, mu_te))) == 24
-assert stats.poisson.ppf([0.025, 0.975], 400).tolist() == [361, 440]
-assert round(phi_hat, 1) == 10.5 and len(chosen_model.params) == 62
-assert [round(days_te["ratio"][d], 2) for d in shown_days] == [0.25, 1.01, 1.56]
-shown_dates = [pd.Timestamp(2011, 1, 1) + pd.Timedelta(days=int(d) - 1) for d in shown_days]
-assert [(t.day, t.month) for t in shown_dates] == [(25, 12), (18, 9), (25, 1)]
-assert shown_dates[0].dayofweek == 6 and shown_dates[2].dayofweek == 1
-assert days_te.loc[shown_days[0], "y"] == 754 and round(days_te.loc[shown_days[0], "mu"]) == 3051
-out_te = ~inside_te
-assert [(out_te[(bikes_te["day"] == d).to_numpy()].sum(), ((bikes_te["day"] == d).sum()))
-        for d in shown_days] == [(23, 23), (9, 24), (15, 23)]
-assert (y_te[(bikes_te["day"] == shown_days[2]).to_numpy()]
-        > upper_te[(bikes_te["day"] == shown_days[2]).to_numpy()]).sum() == 15
-assert (y_te[(bikes_te["day"] == shown_days[0]).to_numpy()]
-        < lower_te[(bikes_te["day"] == shown_days[0]).to_numpy()]).all()
-assert round(days_te["mu"].median(), -2) == 3800 and round(np.sqrt(3800)) == 62
-assert np.mean(np.abs(days_te["ratio"] - 1) > 0.1) > 0.5
-# Slajd 19: jedno równanie dla trzech modeli, kod z family (także notatki).
-assert all(np.abs(g).max() < 1e-6 for g in glm_grad.values())
-assert all(m.converged for m in glm_fits.values())
-assert np.allclose(glm_fits["liniowa"].params, ols.params)
-assert np.allclose(glm_fits["Poissona"].params, pois.params)
-assert [type(m.family.link).__name__ for m in glm_fits.values()] == ["Identity", "Logit", "Log"]
-assert np.isclose(glm_fits["logistyczna"].fittedvalues.mean(), glm_data["busy"].mean())
-assert round(100 * glm_data["busy"].mean()) == 27
-# Slajd 20: liczby przywołane ze slajdów o interakcji, rozrzucie i regresji logarytmu.
-assert round(workday_shift_ols[8]) == 268 and round(workday_mult_pois[8], 1) == 4.3
-assert round(phi_hat, 1) == 10.5 and int(phi_hat) == 10 and round(100 * inside_te.mean()) == 54
-assert round(-100 * log_gap) == 9 and round(rmse_te[chosen], 1) == 48.8
-# Slajd 21: odpowiedzi na pytania ze wstępu (także notatki).
-assert chosen == ("Poissona", "z interakcją") and bikes_te["day"].nunique() == 92
-assert round(mae_te[chosen]) == 31 and round(y_te.mean()) == 144 and round(bikes["bikers"].mean()) == 144
-assert round(mae_te[("stała", "")]) == 108 and round(rmse_te[chosen], 1) == 48.8
-assert [round(100 * (v - 1)) for v in mult_int[["pogoda[T.pochmurno]", "pogoda[T.opady]"]]] == [-6, -44]
-assert [round(v, 3) for v in mult_int[["pogoda[T.pochmurno]", "pogoda[T.opady]"]]] == [0.939, 0.559]
-assert round(100 * (mult_cloudy - 1), 1) == -6.5 and round(100 * (mult_rain - 1)) == -43
-assert round(100 * inside_te.mean()) == 54 and round(phi_hat, 1) == 10.5
-assert [round(100 * np.mean(v)) for v in [y_te < lower_te, y_te > upper_te]] == [25, 21]
-assert (mu_te > 0).all()
+# Szczyty średniej w dni robocze: rano (przed 12) i po południu.
+wd_means = (bikes_tr[bikes_tr["workingday"] == 1]
+            .groupby("hr", observed=True)["bikers"].mean())
+peak_am, peak_pm = wd_means.loc[:11].idxmax(), wd_means.loc[12:].idxmax()
+sd_by_hour = (bikes_tr.groupby(["workingday", "hr"], observed=True)["bikers"]
+              .std())
+```
+
+```{python}
+#| fig-alt: "Wykresy pudełkowe liczby wypożyczeń dla każdej z 24 godzin, w dwóch panelach jeden nad drugim, część ucząca. Górny panel, dni robocze, niebieski: dwa wyraźne szczyty, o godzinie 8 (mediana około 350) i o 17-18 (mediana około 400), między nimi poziom około 150, w nocy prawie zero. Dolny panel, dni wolne, zielony: jeden szeroki szczyt od około 11 do 17 z medianą blisko 280. W obu panelach pudełka są tym wyższe, im wyższy poziom: w nocy mają kilka rowerów wysokości, w szczytach -- ponad sto."
+fig, axes = plt.subplots(2, 1, figsize=(8.5, 4.4), sharex=True, sharey=True)
+for ax, wd, color, label in [(axes[0], 1, BLUE, "dni robocze"),
+                             (axes[1], 0, GREEN, "dni wolne")]:
+    part = bikes_tr[bikes_tr["workingday"] == wd]
+    values = [part.loc[part["hr"] == h, "bikers"].to_numpy() for h in range(24)]
+    ax.boxplot(values, positions=range(24), widths=0.6, patch_artist=True,
+               boxprops=dict(facecolor=color, alpha=0.35, edgecolor=color),
+               medianprops=dict(color=color, lw=2),
+               whiskerprops=dict(color=color), capprops=dict(color=color),
+               flierprops=dict(marker=".", markersize=3, markeredgecolor=color,
+                               alpha=0.4))
+    ax.text(0.01, 0.92, label, transform=ax.transAxes, color=color,
+            fontweight="bold", va="top")
+axes[1].set_xticks(range(0, 24, 2), labels=range(0, 24, 2))
+axes[1].set_xlabel("godzina")
+fig.supylabel("wypożyczenia w godzinie", fontsize=12)
+plt.tight_layout()
+plt.show()
+```
+
+::: {.wniosek}
+W dni robocze dwa szczyty (godz. $`{python} num(peak_am)`$
+i $`{python} num(peak_pm)`$), w wolne jeden szeroki. Rozrzut rośnie
+razem z poziomem.
+:::
+
+::: {.notes}
+Dni wolne to weekendy i święta. Szczyty dni roboczych to dojazdy do
+pracy i z pracy. Rozrzut: w dni robocze o 17 odchylenie standardowe
+ok. 170 rowerów, o 3 w nocy ok. 3. Zapamiętać na później: w rozkładzie
+Poissona wariancja równa się średniej, więc rozrzut rośnie z poziomem
+sam z siebie. Pytanie do sali: czy jedna poprawka „godzina 8” może
+pasować jednocześnie do dni roboczych i wolnych? (wrócimy w ocenie
+modeli -- interakcja).
+:::
+
+## Sezon i pogoda
+
+```{python}
+month_means = bikes_tr.groupby("mnth", observed=True)["bikers"].mean()
+weather_means = bikes_tr.groupby("pogoda", observed=True)["bikers"].mean()
+# Stosunek najwyższej średniej miesięcznej do styczniowej; spadek przy opadach.
+month_ratio = month_means.max() / month_means["Jan"]
+rain_drop = 1 - weather_means["opady"] / weather_means["pogodnie"]
+```
+
+```{python}
+#| fig-alt: "Dwa wykresy słupkowe średniej liczby wypożyczeń w godzinie, część ucząca, ze wspólną osią pionową. Lewy, według miesiąca: od około 54 w styczniu średnia rośnie do około 200 w czerwcu, latem utrzymuje się blisko 180-190 i spada do około 120 w grudniu. Prawy, według pogody: około 154 przy pogodzie pogodnej, 139 przy pochmurnej i 88 przy opadach."
+fig, (ax_m, ax_w) = plt.subplots(1, 2, figsize=(8.5, 3.0), sharey=True,
+                                 gridspec_kw={"width_ratios": [2.5, 1.5]})
+ax_m.bar(months_pl, month_means.to_numpy(), color=GREY)
+ax_m.set(xlabel="miesiąc", ylabel="średnia w godzinie")
+ax_w.bar(weather_levels, weather_means.to_numpy(), color=GREY)
+ax_w.set(xlabel="pogoda")
+ax_m.tick_params(axis="x", labelsize=11)
+ax_w.tick_params(axis="x", labelsize=11)
+plt.tight_layout()
+plt.show()
+```
+
+W styczniu średnio $`{python} num(month_ratio, 1)`$ razy mniej
+wypożyczeń niż w czerwcu, przy opadach o $`{python} pct(rain_drop, 0)`$
+mniej niż przy pogodzie pogodnej.
+
+::: {.wniosek}
+Zima i opady zabierają dużą część ruchu: naturalnie mówić o procentach,
+nie o rowerach.
+:::
+
+::: {.notes}
+To surowe średnie: miesiąc, pogoda i godzina się mieszają (np. opady
+zimą trafiają na mniejszy ruch niż opady latem). Rozdzielić te wpływy
+ma model. Pytanie do sali: czy opady obniżają ruch o tyle samo rowerów
+o 3 w nocy i o 17 w dzień roboczy? Raczej nie -- o 3 w nocy nie ma
+skąd odjąć kilkudziesięciu rowerów. To zapowiedź modelu, w którym cechy mnożą
+średnią.
+:::
+
+## Od cech do kolumn {.smaller}
+
+```{python}
+# Kolumny macierzy cech modelu bez interakcji (kodowanie zero-jedynkowe
+# z poziomami odniesienia: godzina 0, styczeń, pogodnie).
+param_names = ols.params.index
+n_cols = {"wyraz wolny": 1, "workingday": 1, "temp": 1,
+          "pogoda": int(param_names.str.startswith("pogoda[").sum()),
+          "mnth": int(param_names.str.startswith("mnth[").sum()),
+          "hr": int(param_names.str.startswith("hr[").sum())}
+assert sum(n_cols.values()) == len(param_names) == 39
+
+# Przykładowy wiersz części uczącej: dzień roboczy, godzina 17, pochmurno, lato.
+example = bikes_tr[(bikes_tr["workingday"] == 1) & (bikes_tr["hr"] == 17)
+                   & (bikes_tr["pogoda"] == "pochmurno")
+                   & bikes_tr["mnth"].isin(["May", "June", "Sept"])].iloc[0]
+example_x = ols.model.data.orig_exog.loc[example.name]
+months_gen = ["stycznia", "lutego", "marca", "kwietnia", "maja", "czerwca",
+              "lipca", "sierpnia", "września", "października", "listopada",
+              "grudnia"]
+example_date = pd.Timestamp(2011, 1, 1) + pd.Timedelta(days=int(example["day"]) - 1)
+example_month = months.index(example["mnth"])
+assert example_date.month == example_month + 1
+example_celsius = -8 + 47 * example["temp"]
+# Niezerowe kolumny wiersza muszą zgadzać się z tabelą poniżej.
+assert set(example_x[example_x != 0].index) == {
+    "Intercept", "workingday", "temp", "pogoda[T.pochmurno]",
+    f"mnth[T.{example['mnth']}]", f"hr[T.{example['hr']}]"}
+```
+
+```{python}
+#| output: asis
+other = lambda k: f", pozostałe ${k}$ = $0$"
+rows = [
+    ("wyraz wolny", n_cols["wyraz wolny"], "$1$"),
+    ("`workingday`", n_cols["workingday"], "dzień roboczy → $1$"),
+    ("`temp`", n_cols["temp"],
+     f"${num(example_celsius)}$ °C → ${num(example['temp'], 2)}$"),
+    ("`pogoda`", n_cols["pogoda"],
+     "pochmurno → `[T.pochmurno]` = $1$, `[T.opady]` = $0$"),
+    ("`mnth`", n_cols["mnth"], f"{months_pl[example_month]} → "
+     f"`[T.{example['mnth']}]` = $1${other(n_cols['mnth'] - 1)}"),
+    ("`hr`", n_cols["hr"], f"${example['hr']}$ → "
+     f"`[T.{example['hr']}]` = $1${other(n_cols['hr'] - 1)}"),
+]
+lines = ["| cecha | liczba kolumn | przykładowy wiersz → wartości kolumn |",
+         "|---|--:|---|"]
+lines += [f"| {a} | ${b}$ | {c} |" for a, b, c in rows]
+lines.append(f"| **razem** | **${sum(n_cols.values())}$** | |")
+lines.append('\n: {tbl-colwidths="[18,16,66]"}')
+print("\n".join(lines))
+```
+
+Wiersz: $`{python} num(example_date.day)`$ `{python} months_gen[example_month]`
+2011, $`{python} num(example["bikers"])`$ wypożyczeń. `temp` w skali
+$0$--$1$: $0$ to $-8$ °C, $1$ to $39$ °C. Bez własnej kolumny: godzina $0$,
+styczeń, pogodnie (poziomy odniesienia).
+
+::: {.wniosek}
+Współczynnik kolumny kategorii porównuje ją z poziomem odniesienia.
+:::
+
+::: {.notes}
+Kodowanie z wykładu 5: cecha o K poziomach daje K − 1 kolumn
+zero-jedynkowych, bo K kolumn sumowałoby się do kolumny jedynek.
+Temperatura jest przeskalowana: 0 to −8 °C, 1 to 39 °C, więc
+współczynnik `temp` dotyczy zmiany o 47 °C -- później przeliczymy go
+na 10 °C. Dla godziny 0 stycznia przy ładnej pogodzie wszystkie kolumny
+kategorii są zerami i zostaje wyraz wolny plus `workingday` i `temp`.
+Pytanie: ile kolumn miałby model, gdyby godzinę wpisać jako liczbę?
+(jedną -- i zakładałby ruch rosnący liniowo w ciągu doby).
+:::
+
+<!-- SEKCJA II: Jak modelować E[Y|x]? -->
+
+<!-- SEKCJA III: Model regresji Poissona -->
+
+<!-- SEKCJA IV: Dopasowanie -->
+
+<!-- SEKCJA V: Ocena -->
+
+<!-- SEKCJA VI: Uogólniony model liniowy -->
+
+```{python}
+# KONTROLA -- asercje dla liczb, których nie da się wstawić inline
+# (np. w notatkach). Każda sekcja dopisuje swoje.
+# Sekcja I (notatki): 115 brakujących godzin, głównie 2-5 w nocy; brak zer;
+# silne opady w jednej godzinie; 273 dni w części uczącej; dni wolne = weekendy
+# i święta; odchylenie standardowe o 17 w dni robocze ok. 170, o 3 ok. 3.
+assert hours_missing == 115
+assert (365 - bikes.groupby("hr", observed=True).size()).loc[2:5].sum() > hours_missing / 2
+assert bikes["bikers"].min() >= 1
+assert (bikes["weathersit"] == "heavy rain/snow").sum() == 1
+assert bikes_tr["day"].nunique() == 273
+assert ((bikes["workingday"] == 0) == ((bikes["weekday"].isin([0, 6]))
+                                        | (bikes["holiday"] == 1))).all()
+assert round(sd_by_hour[1, 17], -1) == 170 and round(sd_by_hour[1, 3]) == 3
 ```
