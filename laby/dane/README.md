@@ -20,7 +20,10 @@ ma 90 ze 157 kobiet i 68 ze 162 mężczyzn -- dokładnie tyle osób ma
 etykietę 1 w danych -- a klasa 1 ma wyższe CRP i niższą witaminę D,
 zgodnie z dyskusją w pracy. Sama praca jest niespójna: podaje 161 chorych
 i 158 osób w grupie kontrolnej, choć z jej liczebności według płci
-wychodzi 158 chorych.
+wychodzi 158 chorych. Pisze też o 187 kobietach (187 + 162 = 349, nie 319),
+a w tym samym zdaniu o „90 of the 157” -- w danych `Gender` = 1 (kobieta,
+jak w pracy i na UCI) ma 157 osób. Z 454 uczestników po wykluczeniu 134
+zostaje 320, a nie 319 rekordów, jak podaje praca.
 
 **Cecha z USG.** `Hepatic Fat Accumulation (HFA)` wyznaczono
 ultrasonograficznie. W modelu, który ma wspierać decyzję o skierowaniu

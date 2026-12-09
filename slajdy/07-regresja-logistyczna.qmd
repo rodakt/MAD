@@ -302,8 +302,9 @@ progu 0,1 liczy się jakość małych prawdopodobieństw.
 
 Sigmoida rośnie, więc
 $q_{\bbeta}(\x)\ge t\iff s_{\bbeta}(\x)\ge\operatorname{logit}(t)$.
-Dla samego salda granica jest jednym punktem. Próg $0{,}1$ odpowiada
-przeoczeniu $9$ razy droższemu niż fałszywy alarm ($c_{01}=1$, $c_{10}=9$).
+Dla samego salda granica jest jednym punktem. Przyjmijmy dla przykładu,
+że przeoczenie kosztuje $9$ razy więcej niż fałszywy alarm
+($c_{01}=1$, $c_{10}=9$); kosztów banku nie znamy. Wtedy $t=1/(1+9)=0{,}1$.
 
 ```{python}
 #| fig-alt: "Krzywa logistyczna dla salda z progami 0,5 i 0,1: granica decyzji przesuwa się z około 1950 do około 1540."
@@ -327,6 +328,10 @@ plt.show()
 Obniżenie progu przesuwa granicę w stronę mniejszego salda.
 
 ::: {.notes}
+Koszty 1:9 są założeniem, nie wynikiem z danych. Rząd wielkości:
+przeoczona zaległość to utrata części salda, fałszywy alarm -- telefon
+do klienta albo obniżony limit. Dokładnego stosunku nikt nie poda,
+dlatego dalej porównujemy dwa warianty kosztów i ich skutki.
 Procenty dotyczą części uczącej. Przy wielu cechach granicą jest
 hiperpłaszczyzna s(x) = logit(t); zmiana progu zmienia tylko prawą
 stronę, więc przesuwa ją równolegle. Granica k-NN może mieć dowolny
@@ -606,8 +611,8 @@ Dodanie dochodu i statusu obniża log-loss o około $0{,}0007$ -- to nie
 rozstrzyga o przewadze predykcyjnej. Mierzymy łączny wkład obu cech.
 
 ::: {.wniosek}
-Status studenta wyraźnie zmienia interpretację współczynnika,
-a predykcję -- prawie wcale.
+Uwzględnienie salda odwraca kierunek ilorazu szans dla studentów,
+ale dochód i status dodane do salda prawie nie poprawiają predykcji.
 :::
 
 ::: {.notes}
@@ -717,14 +722,17 @@ roc_figure(3)
 :::
 
 ::: {.fragment}
-$\mathrm{AUC}=0{,}961$: losowo wybrany zalegający dostaje wyższą
-prognozę niż losowo wybrany spłacający w $96\%$ par.
+$\mathrm{AUC}=0{,}961$: we wszystkich parach (zalegający, spłacający)
+ze zbioru testowego zalegający ma wyższą prognozę w $96\%$ par.
 :::
 
 ::: {.notes}
 Pierwszy punkt liczą studenci: FPR = 6/2417 (0,25%), TPR = 29/83 (35%).
 Drugi: 109/2417 (4,5%) i 61/83 (73%). Obniżanie progu przesuwa regułę
 po krzywej w prawo i w górę. Prognoza stała: AUC = 1/2.
+AUC to prawdopodobieństwo, że zalegający i spłacający, wybrani
+niezależnie (każdy losowo w swojej klasie), są uporządkowani poprawnie;
+remis liczy się za 1/2. Na teście: 83 * 2417 par.
 Krzywa zależy tylko od kolejności prognoz; nie zależy od częstości
 klas ani kosztów, więc nie wskazuje progu i nie pokazuje precyzji.
 Progu nie wybieramy na teście.
