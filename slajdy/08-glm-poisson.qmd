@@ -373,8 +373,12 @@ $\mu_{\bbeta}(\x)=e^{s_{\bbeta}(\x)}>0$ przy każdym $\bbeta$.
 
 . . .
 
-Prawdziwa średnia $\fopt(\x)=\E[Y\mid\X=\x]$ nie musi być żadną
-z funkcji $\mu_{\bbeta}$; oszacowanie z danych: $\widehat f=\mu_{\widehat{\bbeta}}$.
+- Każde $\bbeta$ wyznacza funkcję $\mu_{\bbeta}$; model to zbiór
+  wszystkich takich funkcji.
+- Prawdziwa średnia $\fopt(\x)=\E[Y\mid\X=\x]$ może do niego nie należeć
+  (jej logarytm nie jest liniowy w cechach) -- wtedy model może ją tylko
+  przybliżać.
+- Oszacowanie z danych: $\widehat f=\mu_{\widehat{\bbeta}}$.
 
 ::: {.wniosek}
 Liniowy jest logarytm średniej, a nie średnia ani średnia logarytmu.
