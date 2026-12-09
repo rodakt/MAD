@@ -142,7 +142,7 @@ przy wycieku. Rysunki i interpretacje tylko z części uczącej
 
 ## Co przewiduje model liniowy?
 
-MNK: `bikers ~ workingday + temp + pogoda + mnth + hr`, $39$ współczynników.
+OLS: `bikers ~ workingday + temp + pogoda + mnth + hr`, $39$ współczynników.
 
 ```{python}
 # Prognozy i reszty modelu liniowego na części uczącej (rysunek fig-bikeshare-reszty-ols).
@@ -249,7 +249,7 @@ prawie trzykrotnie -- stąd prognozy poniżej zera w zimowe noce.
 
 ## Pytanie {.pytanie}
 
-Logarytm zamienia mnożenie w dodawanie. Czemu nie dopasować MNK
+Logarytm zamienia mnożenie w dodawanie. Czemu nie dopasować metodą OLS
 modelu liniowego dla $\log Y$ i prognozować $e^{\widehat z}$, gdzie
 $\widehat z$ to prognoza logarytmu?
 
@@ -262,7 +262,7 @@ pred_log = np.exp(ols_log.fittedvalues)
 log_gap = pred_log.mean() / y_tr.mean() - 1
 ```
 
-- MNK dla $\log Y$ szacuje $\E[\log Y\mid\X=\x]$, a dla $Y>0$
+- OLS dla $\log Y$ szacuje $\E[\log Y\mid\X=\x]$, a dla $Y>0$
   $$
   e^{\E[\log Y\mid\X=\x]}\le\E[Y\mid\X=\x].
   $$
@@ -276,7 +276,7 @@ logarytmu.
 :::
 
 ::: {.notes}
-Najpierw zapytać: co właściwie szacuje MNK dla log Y? (Średnią warunkową
+Najpierw zapytać: co właściwie szacuje OLS dla log Y? (Średnią warunkową
 log Y, bo przy stracie kwadratowej najlepsza prognoza to średnia.)
 Na tablicy: log jest wklęsły, więc z nierówności Jensena
 E[log Y | x] <= log E[Y | x]; po spotęgowaniu nierówność ze slajdu.
@@ -513,7 +513,7 @@ logistycznej zastępuje strata wyznaczona przez rozkład Poissona.
 Przy ustalonym y > 0 strata mu - y log mu jest najmniejsza dla
 prognozy mu = y; dla y = 0 wynosi mu i maleje, gdy mu -> 0.
 Ogólnie: rozkład wyniku wyznacza stratę -- normalny daje kwadratową
-(MNW = MNK), Bernoulliego logarytmiczną, Poissona mu - y log mu.
+(MNW = OLS), Bernoulliego logarytmiczną, Poissona mu - y log mu.
 Na tablicy, krok po kroku (jak przy log-loss):
 L(beta) = prod_i mu_i^{y_i} e^{-mu_i} / y_i!  (obserwacje niezależne),
 log L = suma (y_i log mu_i - mu_i - log y_i!).
@@ -1069,7 +1069,7 @@ rozrzutu (stąd nadmierna dyspersja w Bikeshare).
 Strata: ujemny logarytm prawdopodobieństwa jednej obserwacji (w liniowej:
 gęstości) po pominięciu składników niezależnych od beta; w pierwszej
 kolumnie dodatkowo pomnożona przez sigma^2, co nie zmienia minimum.
-Kolejno: kwadratowa (MNW = MNK), log-loss, mu - y log mu.
+Kolejno: kwadratowa (MNW = OLS), log-loss, mu - y log mu.
 :::
 
 ## Trzy składniki modelu
@@ -1112,7 +1112,7 @@ slajdu to funkcje odwrotne g^{-1}: identyczność, sigmoida, exp.
 Prognoza ujemna w modelu liniowym dla Bikeshare: identyczność nie
 pilnuje zakresu (0, inf); logarytm pilnuje.
 Regresja liniowa w tym schemacie to model z rozkładem normalnym --
-założenie mocniejsze niż w rozdziale o regresji liniowej (MNK nie
+założenie mocniejsze niż w rozdziale o regresji liniowej (OLS nie
 wymaga rozkładu, twierdzenie o momentach korzysta tylko z Z1 i Z2).
 Współczynniki: metoda największej wiarygodności, jak w W7 i dla
 modelu Poissona.
@@ -1257,7 +1257,7 @@ zamiast 95%: zawiodło założenie o rozkładzie, nie funkcja łącząca.
 Rozkład i funkcję łączącą wybiera się osobno; para z tabeli to pary
 kanoniczne, ale nie jest to wymóg.
 Wniosek: nawiązanie do pytania o regresję log Y z początku wykładu.
-Tam log Y z identycznością (MNK), tu log E[Y | x] = s. Z nierówności
+Tam log Y z identycznością (OLS), tu log E[Y | x] = s. Z nierówności
 Jensena e^{E log Y} <= E Y, stąd prognozy o 9% za niskie; model
 Poissona odtwarza sumę obserwacji dokładnie. Wynik binarny nie zostawia
 wyboru: logit 0 i 1 nie istnieje, więc przekształcić można tylko
