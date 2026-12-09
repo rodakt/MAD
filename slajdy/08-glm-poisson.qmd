@@ -21,10 +21,12 @@ zostają w książce.
 
 ::: {.notes}
 Myśl przewodnia: jak modelować średnią E[Y | x], gdy Y to liczba zdarzeń.
-Plan 90 minut: dane 12, jak modelować średnią 18, model regresji
-Poissona 25, dopasowanie 10, ocena 15, uogólniony model liniowy 10.
-Jeśli zabraknie czasu: slajd o rozrzucie przenieść na laboratorium,
-mnożnik dnia roboczego pokazać tylko na rysunku profili.
+Plan 90 minut (slajdy w nawiasach): dane 12 (4), jak modelować średnią
+18 (5), model regresji Poissona 25 (7), dopasowanie 10 (2), interakcja
+i ocena 15 (4), uogólniony model liniowy 10 (3). Jeśli zabraknie czasu:
+mnożnik dnia roboczego pokazać tylko na rysunku profili, „Mnożnik
+średniej” połączyć z „Jak czytać współczynnik?”; slajdu o rozrzucie nie
+pomijać -- korzystają z niego dwa ostatnie slajdy.
 :::
 
 ```{python}
@@ -773,7 +775,7 @@ godziną? (Mnożnik byłby iloczynem dwóch mnożników.)
 
 ## Mnożnik średniej
 
-W Bikeshare: $\widehat\beta_{\text{pochm}}=`{python} num(beta_cloudy, 3)`$,
+W *Bikeshare*: $\widehat\beta_{\text{pochm}}=`{python} num(beta_cloudy, 3)`$,
 $e^{\widehat\beta_{\text{pochm}}}=`{python} num(mult_cloudy, 3)`$ -- przy
 zachmurzeniu średnia to $`{python} pct(mult_cloudy, 1)`$ średniej przy
 pogodzie pogodnej (pozostałe cechy te same).
@@ -1061,8 +1063,8 @@ $\mu_i=e^{s_{\bbeta}(\x_i)}$: brak wzoru zamkniętego, ale strata jest
 . . .
 
 ::: {.wniosek}
-Pierwsza kolumna $\X$ to jedynki, więc $\sum_i\hat\mu_i=\sum_i y_i$
-(w części uczącej $`{python} num(sum_tr)`$). Kolumna kategorii, np. `opady`,
+Pierwsza kolumna $\X$ to jedynki, więc $\sum_i\widehat\mu_i=\sum_i y_i$.
+Kolumna kategorii, np. `opady`,
 daje tę samą zgodność sum w swojej kategorii.
 :::
 
@@ -1314,7 +1316,7 @@ phi_hat = np.sum(pearson_tr ** 2) / (len(y_tr) - len(chosen_model.params))
 ```
 
 Pas: przedział predykcji $95\%$, kwantyle $0{,}025$ i $0{,}975$ rozkładu
-$\operatorname{Poisson}(\hat\mu)$.
+$\operatorname{Poisson}(\widehat\mu)$.
 
 ```{python}
 #| fig-alt: "Trzy panele, po jednym dniu testowym: 25 grudnia (suma dnia 0,25 prognozy), 18 września (1,01 prognozy) i 25 stycznia (1,56 prognozy). Na każdym panelu czerwona linia prognozy według godziny, wąski czerwony pas przedziałów predykcji 95% wokół niej i czarne punkty obserwowanych liczb wypożyczeń. 25 grudnia wszystkie punkty leżą pod pasem, 25 stycznia większość nad pasem, 18 września punkty leżą po obu stronach pasa, wiele poza nim."
@@ -1356,6 +1358,139 @@ i błędy standardowe współczynników z programu.
 :::
 
 <!-- SEKCJA VI: Uogólniony model liniowy -->
+
+# Uogólniony model liniowy
+
+## Trzy modele, jeden układ
+
+Tabela „Trzy sposoby na średnią” z regresją logistyczną:
+
+| regresja | rozkład $Y\mid\X=\x$ | funkcja łącząca $g$ | liniowe w cechach | strata |
+|---|---|---|---|---|
+| liniowa | $\Nrozk(\mu,\sigma^2)$ | tożsamość | $\E[Y\mid\X=\x]$ | $(y-\mu)^2$ |
+| logistyczna | $\operatorname{Bernoulli}(q)$ | logit | $\operatorname{logit}\E[Y\mid\X=\x]$ | log-loss |
+| Poissona | $\operatorname{Poisson}(\mu)$ | $\log$ | $\log\E[Y\mid\X=\x]$ | $\mu-y\log\mu$ |
+
+: {tbl-colwidths="[17,22,18,26,17]"}
+
+. . .
+
+Wspólne: $g(\E[Y\mid\X=\x])=s_{\bbeta}(\x)$ i gradient
+$\frac1n\X^\top(\text{prognozy}-\y)$.
+
+```python
+smf.glm("bikers ~ " + features, data=bikes_tr, family=sm.families.Poisson()).fit()
+```
+
+::: {.fragment .wniosek}
+**Uogólniony model liniowy** (GLM) $=$ rozkład wyniku $+$ funkcja łącząca
+$+$ funkcja liniowa cech.
+:::
+
+```{python}
+# Sekcja VI. Rodziny GLM w statsmodels: domyślne funkcje łączące i zgodność
+# rodziny Gaussian z OLS (do notatek).
+glm_links = [type(family().link).__name__
+             for family in [sm.families.Gaussian, sm.families.Binomial,
+                            sm.families.Poisson]]
+glm_gauss = smf.glm("bikers ~ " + features, data=bikes_tr,
+                    family=sm.families.Gaussian()).fit()
+```
+
+::: {.notes}
+W sekcji „Jak modelować średnią?” pytaliśmy, co jest liniowe w cechach;
+regresja logistyczna z W7 pasuje do tego samego schematu -- średnią wyniku
+0/1 jest prawdopodobieństwo q, a liniowy jest jego logit.
+Strata: minus logarytm prawdopodobieństwa (gęstości) jednej obserwacji
+bez składników niezależnych od beta; w normalnym jeszcze razy 2 sigma^2.
+Gradient: pochodna straty po s to we wszystkich trzech prognoza minus y
+(funkcje łączące kanoniczne -- w książce). Prognoza to s, sigma(s), e^s.
+W kodzie zmienia się tylko `family`: Gaussian daje te same współczynniki
+co OLS, Binomial -- regresję logistyczną; domyślne funkcje łączące to te
+z tabeli. Regresja log Y nie jest GLM z g = log: tam log Y, tu log E[Y | x].
+:::
+
+## Co wyznacza funkcja łącząca, a co rozkład?
+
+:::: {.columns}
+::: {.column .karta width="50%"}
+**Funkcja łącząca $g$ → średnia**
+
+- kształt: $\mu=g^{-1}(s)$; przy $\log$ cechy **mnożą** średnią
+- zakres: $e^{s}>0$, $\sigma(s)\in(0,1)$
+- odczyt $e^{\beta_j}$: mnożnik średniej (log), mnożnik szansy (logit)
+:::
+
+::: {.column .karta width="50%"}
+**Rozkład → strata i rozrzut**
+
+- strata: jak liczą się błędy
+- założony rozrzut: dla Poissona $\Var(Y\mid\x)=\E[Y\mid\x]$
+- przedziały predykcji
+:::
+::::
+
+. . .
+
+::: {.wniosek}
+Za wąskie przedziały w *Bikeshare* to wina rozkładu, nie funkcji
+łączącej: prognozy średniej i mnożniki zostają.
+:::
+
+::: {.notes}
+Najpierw zapytać: które wnioski o Bikeshare zależały od rozkładu Poissona,
+a które tylko od logarytmu? Mnożnik e^beta wyprowadziliśmy z samej
+równości log mu = s -- każdy model z logarytmiczną funkcją łączącą ma ten
+sam odczyt (np. rozkład gamma dla kosztów lub czasów). Rozkład wybiera się
+osobno: dla liczby zdarzeń z nadmierną dyspersją rozkład ujemny
+dwumianowy z tą samą funkcją łączącą log (w książce). Przypomnieć:
+w przedziałach 95% leżało 54% obserwacji testowych. Błędy standardowe
+współczynników z programu też pochodzą z rozkładu -- przy wskaźniku
+dyspersji 10,5 są za małe.
+:::
+
+## Wracamy do pytań
+
+```{python}
+# Odpowiedzi z wybranego modelu (Poisson z interakcją): RMSE na teście
+# i prognoza stała (średnia części uczącej) na teście; mnożniki pogody.
+rmse_te_const = rmse(y_te, y_tr.mean())
+mult_cloudy_int = np.exp(chosen_model.params["pogoda[T.pochmurno]"])
+mult_rain_int = np.exp(chosen_model.params["pogoda[T.opady]"])
+```
+
+**1. Ilu wypożyczeń spodziewać się w danej godzinie?**\
+Regresja Poissona z interakcją `hr * workingday`. Na dniach testowych
+RMSE $`{python} num(rmse_te, 1)`$ (prognoza stała:
+$`{python} num(rmse_te_const, 1)`$).
+
+. . .
+
+**2. O ile procent zmienia je pogoda?**\
+Przy tych samych pozostałych cechach średnia niższa o
+$`{python} pct(1 - mult_cloudy_int, 0)`$ przy zachmurzeniu i o
+$`{python} pct(1 - mult_rain_int, 0)`$ przy opadach niż przy pogodzie
+pogodnej. To porównanie godzin, nie efekt przyczynowy.
+
+. . .
+
+::: {.wniosek}
+Liczba zdarzeń: liniowy w cechach jest logarytm średniej -- prognozy
+są dodatnie, a cechy mnożą średnią.
+:::
+
+::: {.notes}
+1. Model wybrany w walidacji krzyżowej, ocena na 92 dniach testowych;
+średni błąd bezwzględny 31 przy średniej 144 (prognoza stała: 108).
+Prognoza stała na teście ma RMSE 135,2, w walidacji 133,3 (slajd „Który
+model?”) -- to ta sama średnia części uczącej, inne dane oceny.
+Większą część poprawy dała interakcja, mniejszą zmiana modelu.
+2. Mnożniki z tego samego modelu z interakcją: 0,939 i 0,559; w modelu
+bez interakcji 0,935 i 0,570 (stąd 43% na slajdzie o opadach) -- prawie
+to samo. Pogoda może iść w parze z czynnikami spoza cech. Bez przedziałów
+niepewności: błędy standardowe zakładają wariancję równą średniej
+i niezależne godziny, a oba założenia zawodzą.
+:::
 
 ```{python}
 # KONTROLA -- asercje dla liczb, których nie da się wstawić inline
@@ -1489,4 +1624,17 @@ assert round(profiles.loc[(1, 8), "bikers"], -1) == 350
 assert round(profiles.loc[(1, 17), "bikers"], -1) == 390
 _m = (bikes_te["day"] == shown_days[2]).to_numpy()
 assert (y_te[_m] > upper_te[_m]).mean() > 0.5
+# Sekcja VI (notatki): domyślne funkcje łączące rodzin; Gaussian = OLS;
+# phi = 10,5; test 92 dni, MAE 31 przy średniej 144, prognoza stała MAE 108;
+# mnożniki pogody z interakcją 0,939 i 0,559, bez interakcji 0,935 i 0,570.
+assert glm_links == ["Identity", "Logit", "Log"]
+assert np.allclose(glm_gauss.params, ols.params)
+assert round(phi_hat, 1) == 10.5 and bikes_te["day"].nunique() == 92
+assert round(np.mean(np.abs(y_te - y_tr.mean()))) == 108
+assert [round(mult_cloudy_int, 3), round(mult_rain_int, 3)] == [0.939, 0.559]
+assert [round(mult_cloudy, 3), round(mult_rain, 3)] == [0.935, 0.570]
+assert chosen_model is pois_int
+# 54% w przedziałach; prognoza stała: RMSE 135,2 na teście, 133,3 w walidacji.
+assert round(100 * inside_te.mean()) == 54
+assert round(rmse_te_const, 1) == 135.2 and round(cv_rmse["stała", ""], 1) == 133.3
 ```
