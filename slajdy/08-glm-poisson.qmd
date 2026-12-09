@@ -977,7 +977,383 @@ i wolnych mają wspólny mnożnik godziny. Najniższa prognoza: godzina 4.
 
 <!-- SEKCJA IV: Dopasowanie -->
 
+# Dopasowanie
+
+## Od wiarygodności do straty
+
+Prawdopodobieństwo obserwowanej liczby zdarzeń, gdzie $\mu_i=\mu_{\bbeta}(\x_i)$:
+$$
+\Prob(Y_i=y_i\mid\X_i=\x_i)=\frac{\mu_i^{y_i}}{y_i!}e^{-\mu_i}.
+$$
+
+. . .
+
+:::: {.columns}
+::: {.column width="56%"}
+Minus logarytm wiarygodności przez $n$, bez $\log y_i!$ (nie zależy
+od $\bbeta$):
+$$
+J(\bbeta)=\frac1n\sum_{i=1}^n\bigl(\mu_i-y_i\log\mu_i\bigr).
+$$
+:::
+
+::: {.column width="44%"}
+```{python}
+#| fig-alt: "Wykres straty mu minus y razy logarytm mu jako funkcji prognozy mu, dla obserwacji y równej 5, mu od 0,5 do 15. Krzywa jest wypukła: maleje stromo dla małych mu, osiąga minimum, zaznaczone punktem, dokładnie w mu równym 5, i dalej rośnie wolno, prawie liniowo."
+# Sekcja IV: strata Poissona jednej obserwacji (bez log y!) dla y = 5.
+loss_y = 5
+mu_grid = np.linspace(0.5, 15, 300)
+fig, ax = plt.subplots(figsize=(4.1, 2.5))
+ax.plot(mu_grid, mu_grid - loss_y * np.log(mu_grid), color=RED, lw=2.5)
+ax.plot([loss_y], [loss_y - loss_y * np.log(loss_y)], "o", color="black", ms=6)
+ax.axvline(loss_y, color="0.8", lw=1, zorder=0)
+ax.set_title(r"$y=5$: minimum straty w $\mu=y$", fontsize=12)
+ax.set(xlabel=r"prognoza $\mu$", ylabel=r"$\mu-5\log\mu$", xticks=[0, 5, 10, 15])
+plt.tight_layout()
+plt.show()
+```
+:::
+::::
+
+::: {.fragment .wniosek}
+Rozkład wyznacza stratę: normalny -- kwadratową, Bernoulliego -- log-loss,
+Poissona -- $\mu-y\log\mu$.
+:::
+
+::: {.notes}
+Na tablicy: obserwacje niezależne, więc wiarygodność to iloczyn;
+log L = suma (y_i log mu_i - mu_i - log y_i!). Składnik log y_i! tylko
+przesuwa funkcję o stałą. Z mu_i = e^{s_i}: strata e^{s_i} - y_i s_i.
+Pochodna po mu: 1 - y/mu, zero w mu = y. Strata może być ujemna
+(5 - 5 log 5 = -3,05) -- liczy się tylko położenie minimum.
+Zastrzeżenie: godziny jednego dnia nie są niezależne; J nadal jest
+średnią stratą, zależność zmienia tylko ocenę niepewności.
+W statsmodels llf to pełna log-wiarygodność, z log y_i!.
+:::
+
+## Jak znaleźć współczynniki?
+
+```{python}
+# Zgodność sum: suma prognoz Poissona = suma obserwacji (część ucząca),
+# także w każdej kategorii pogody; regresja log Y ją zaniża.
+pred_pois = pois.fittedvalues
+sum_tr = y_tr.sum()
+fit_means_weather = pd.DataFrame({
+    "obserwacje": weather_means,
+    "Poisson": pred_pois.groupby(bikes_tr["pogoda"], observed=True).mean(),
+    "log Y": pred_log.groupby(bikes_tr["pogoda"], observed=True).mean()})
+assert np.isclose(pred_pois.sum(), sum_tr)
+assert np.allclose(fit_means_weather["obserwacje"], fit_means_weather["Poisson"])
+```
+
+Jak w regresji logistycznej: $\X$ ma wiersze $(1,\x_i^\top)$,
+$\boldsymbol\mu$ to wektor prognoz $\mu_i$.
+$$
+\nabla J(\bbeta)=\frac1n\X^\top(\boldsymbol\mu-\y),
+\qquad\text{w minimum}\quad \X^\top(\y-\boldsymbol\mu)=\mathbf 0 .
+$$
+
+Ten sam układ co równania normalne ($\boldsymbol\mu=\X\bbeta$) i regresja
+logistyczna ($\boldsymbol q$ zamiast $\boldsymbol\mu$). Teraz
+$\mu_i=e^{s_{\bbeta}(\x_i)}$: brak wzoru zamkniętego, ale strata jest
+**wypukła** -- minimum znajduje metoda iteracyjna (Newtona, w książce).
+
+. . .
+
+::: {.wniosek}
+Pierwsza kolumna $\X$ to jedynki, więc $\sum_i\hat\mu_i=\sum_i y_i$
+(w części uczącej $`{python} num(sum_tr)`$). Kolumna kategorii, np. `opady`,
+daje tę samą zgodność sum w swojej kategorii.
+:::
+
+Regresja $\log Y$ tego nie spełnia: średnia jej prognoz jest
+o $`{python} pct(log_gap, 0)`$ za niska.
+
+::: {.notes}
+Na tablicy: strata obserwacji e^{s_i} - y_i s_i, pochodna po s_i to
+mu_i - y_i, reguła łańcuchowa daje x~_i (mu_i - y_i). Modele różnią
+się tylko tym, jak z s_i powstaje prognoza: s_i, sigma(s_i), e^{s_i}.
+Wypukłość: druga pochodna po s_i to mu_i > 0. statsmodels: IRLS,
+tu 7 iteracji. Średnie przy opadach: obserwowana 87,6, Poisson 87,6,
+regresja log Y 69,1. Zastrzeżenie: grupy bez własnej kolumny (np.
+godzina 8 w dni wolne: 79 w danych, 267 w modelu) nie są odtwarzane;
+zgodność sum dotyczy tylko części uczącej.
+:::
+
 <!-- SEKCJA V: Ocena -->
+
+# Interakcja i ocena
+
+## Dwa profile godzinowe
+
+```{python}
+# Sekcja V. Średnie obserwowane i średnie prognoz modeli Poissona bez interakcji
+# i z interakcją w 48 grupach (rodzaj dnia, godzina), część ucząca.
+profiles = (bikes_tr.assign(no_int=pois.fittedvalues, with_int=pois_int.fittedvalues)
+            .groupby(["workingday", "hr"], observed=True)
+            [["bikers", "no_int", "with_int"]].mean())
+
+
+def profile_figure(layers):
+    """Profile godzinowe: 1 -- dane, 2 -- + bez interakcji, 3 -- + z interakcją."""
+    hrs = np.arange(24)
+    fig, axes = plt.subplots(1, 2, figsize=(10, 3.4), sharey=True)
+    for ax, (workday, title, color) in zip(
+            axes, [(0, "dni wolne", GREEN), (1, "dni robocze", BLUE)]):
+        p = profiles.loc[workday]
+        if layers >= 3:
+            ax.plot(hrs, p["with_int"], color=RED, lw=2.2, label="z interakcją")
+        if layers >= 2:
+            ax.plot(hrs, p["no_int"], color=RED, lw=1.6, ls="--", alpha=0.6,
+                    label="bez interakcji")
+        ax.scatter(hrs, p["bikers"], color=GREY, s=20, zorder=3,
+                   label="średnia obserwowana")
+        ax.set_title(title, color=color, fontweight="bold")
+        ax.set(xlabel="godzina", xticks=range(0, 24, 4), ylim=(0, 420))
+    axes[0].set_ylabel("średnia w godzinie")
+    # Legenda pod panelami, stałe marginesy: warstwy nakładają się w .r-stack.
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles[::-1], labels[::-1], loc="lower center", ncol=3, frameon=False)
+    fig.subplots_adjust(left=0.08, right=0.99, top=0.91, bottom=0.3, wspace=0.05)
+    plt.show()
+```
+
+Punkty: średnie z danych, linie: średnie prognoz Poissona (godzina $\times$ dzień).
+
+::: {.r-stack}
+```{python}
+#| fig-alt: "Średnia liczba wypożyczeń według godziny w dwóch panelach, część ucząca, szare punkty. Lewy panel, dni wolne: brak porannego szczytu, ruch rośnie do południa i do godziny 16 utrzymuje się blisko 280. Prawy panel, dni robocze: dwa szczyty, około 350 o godzinie 8 i około 390 o 17, a między 10 a 15 spadek do poziomu od 100 do 150."
+profile_figure(1)
+```
+
+::: {.fragment fragment-index=1}
+```{python}
+#| fig-alt: "Do średnich dodano czerwone przerywane linie regresji Poissona bez interakcji. W obu panelach mają prawie ten sam kształt, pośredni między profilami: w dni wolne są za wysoko rano i wieczorem, a za nisko w południe; w dni robocze za nisko w szczytach i za wysoko w południe."
+profile_figure(2)
+```
+:::
+
+::: {.fragment fragment-index=2}
+```{python}
+#| fig-alt: "Do średnich i linii modelu bez interakcji dodano ciągłe czerwone linie modelu z interakcją, które w obu panelach przechodzą dokładnie przez punkty średnich obserwowanych."
+profile_figure(3)
+```
+:::
+:::
+
+::: {.fragment fragment-index=1}
+Bez interakcji jeden mnożnik dnia roboczego,
+$`{python} num(mult_workday, 2)`$, o każdej godzinie: profil dni roboczych
+to profil dni wolnych razy stała.
+:::
+
+::: {.fragment fragment-index=2}
+Z interakcją `hr * workingday` każda godzina ma własny mnożnik.
+:::
+
+::: {.notes}
+Po pierwszym kroku zapytać: czym różnią się profile? Po drugim: gdzie
+model bez interakcji myli się najbardziej? Godzina 8 w dni wolne: 267
+wobec 79 w danych; o 13 model daje ok. 188 w oba rodzaje dni, dane 282
+i 147. Średnie prognoz nie są dokładnie w ilorazie 0,98, bo grupy różnią
+się miesiącem, temperaturą i pogodą.
+Interakcja dokłada 23 współczynniki (62 zamiast 39). Wskaźnik każdej
+z 48 grup da się złożyć z kolumn, więc zgodność sum z poprzedniej części
+wymusza linię przez punkty -- to nic nie mówi o nowych dniach.
+:::
+
+## Mnożnik dnia roboczego
+
+```{python}
+# Mnożnik dnia roboczego w modelu z interakcją: e^{beta_rob + beta_{godz h:rob}};
+# dla godziny 0 (poziom odniesienia) samo e^{beta_rob}.
+wd_mult_int = pd.Series(
+    np.exp(pois_int.params["workingday"]
+           + np.array([0.0] + [pois_int.params[f"hr[T.{h}]:workingday"]
+                               for h in range(1, 24)])),
+    index=range(24))
+# Iloraz średnich z danych: dni robocze / dni wolne w każdej godzinie (do notatek).
+hour_day_means = (bikes_tr.groupby(["hr", "workingday"], observed=True)["bikers"]
+                  .mean().unstack())
+wd_ratio_data = hour_day_means[1] / hour_day_means[0]
+```
+
+Dzień roboczy względem wolnego o godzinie $h$: średnia razy
+$e^{\beta_{\text{rob}}+\beta_{\text{godz }h:\text{rob}}}$.
+
+```{python}
+#| fig-alt: "Mnożnik dnia roboczego w regresji Poissona z interakcją dla każdej z 24 godzin, czerwone punkty połączone linią, logarytmiczna oś pionowa od około 0,125 do 8, ciągła pozioma linia na 1. Godzina 0: około 0,4; w nocy mnożniki spadają do około 0,17 o godzinie 2. Od 5 rano rosną ponad 1, najwyższy około 6,2 o 7, o 8 około 4,3; od 10 do 15 spadają do około 0,5; o 17 i 18 znów powyżej 1, około 1,5; wieczorem bliskie 1. Pozioma przerywana szara linia na 0,98, podpisana „bez interakcji”, to jeden mnożnik modelu bez interakcji."
+fig, ax = plt.subplots(figsize=(8.5, 2.7))
+ax.axhline(1, color="0.3", lw=0.8)
+ax.axhline(mult_workday, color=GREY, ls="--", lw=1.5)
+ax.text(12.5, mult_workday * 1.1, "bez interakcji", color="0.35",
+        ha="center", va="bottom", fontsize=11)
+ax.plot(wd_mult_int.index, wd_mult_int.to_numpy(), "o-", color=RED, ms=5, lw=1.5,
+        label="z interakcją")
+ax.set_yscale("log")
+ticks = [0.125, 0.25, 0.5, 1, 2, 4, 8]
+ax.set_yticks(ticks, [f"{t:g}".replace(".", ",") for t in ticks])
+ax.minorticks_off()
+ax.set(xlabel="godzina", ylabel="mnożnik dnia roboczego",
+       xticks=range(0, 24, 2), xlim=(-0.5, 23.5))
+ax.legend(loc="upper left", frameon=False)
+plt.tight_layout()
+plt.show()
+```
+
+Godzina $7$: razy $`{python} num(wd_mult_int[7], 1)`$, godzina $13$: razy
+$`{python} num(wd_mult_int[13], 2)`$.
+
+::: {.wniosek}
+Rano w dni robocze kilka razy więcej wypożyczeń, w południe o połowę
+mniej -- jeden mnożnik dla wszystkich godzin tego nie odda.
+:::
+
+::: {.notes}
+Pytanie do sali: dlaczego bez interakcji mnożnik wyszedł prawie 1?
+(Uśrednia poranne szczyty dni roboczych z południem dni wolnych.)
+Mnożniki są bliskie ilorazom średnich z danych (o 8: 4,41 wobec 4,31), ale nie
+równe, bo grupy różnią się miesiącem, temperaturą i pogodą.
+Współczynnik `workingday` dotyczy teraz tylko godziny 0 (mnożnik 0,39).
+Pogoda prawie bez zmian (opady 0,56 wobec 0,57). Grudzień względem
+stycznia 2,19 -- dane z jednego roku: sezon miesza się ze wzrostem systemu.
+:::
+
+## Który model?
+
+```{python}
+# 5-krotna CV na części uczącej; do części walidacyjnych trafiają całe dni
+# (GroupKFold po day), ten sam podział dla wszystkich modeli; kryterium RMSE.
+def model_predictions(data_fit, data_new):
+    preds = {("stała", ""): np.full(len(data_new), data_fit["bikers"].mean())}
+    for kind in ["liniowy", "Poissona"]:
+        for variant, formula in formulas.items():
+            preds[kind, variant] = np.asarray(fit(kind, formula, data_fit).predict(data_new))
+    return preds
+
+
+cv_rows = []
+for fold, (i_fit, i_va) in enumerate(
+        GroupKFold(n_splits=5).split(bikes_tr, groups=bikes_tr["day"])):
+    part_fit, part_va = bikes_tr.iloc[i_fit], bikes_tr.iloc[i_va]
+    y_va = part_va["bikers"].to_numpy()
+    for key, mu in model_predictions(part_fit, part_va).items():
+        cv_rows.append({"key": key, "fold": fold, "RMSE": rmse(y_va, mu)})
+cv_rows = pd.DataFrame(cv_rows)
+cv_folds = cv_rows.pivot(index="key", columns="fold", values="RMSE")
+cv_rmse = cv_folds.mean(axis=1)
+chosen = cv_rmse.idxmin()
+assert chosen == ("Poissona", "z interakcją")
+
+# Ocena końcowa: wybrany model dopasowany do całej części uczącej, 92 dni testowe.
+chosen_model = models[chosen]
+mu_te = chosen_model.predict(bikes_te).to_numpy()
+rmse_te = rmse(y_te, mu_te)
+```
+
+Pięciokrotna walidacja krzyżowa na części uczącej, w częściach
+walidacyjnych całe dni. Kryterium: RMSE.
+
+```{python}
+#| fig-alt: "Wykres słupkowy RMSE w walidacji krzyżowej, dwie grupy słupków: bez interakcji i z interakcją. W każdej grupie niebieski słupek modelu liniowego i czerwony regresji Poissona. Bez interakcji: model liniowy 75,7, Poisson 68,5. Z interakcją: model liniowy 58,0, Poisson 45,6 -- najniższy słupek, z pogrubioną etykietą."
+fig, ax = plt.subplots(figsize=(7.0, 2.9))
+width = 0.36
+for j, (kind, color, label) in enumerate([("liniowy", BLUE, "model liniowy"),
+                                          ("Poissona", RED, "regresja Poissona")]):
+    for i, variant in enumerate(formulas):
+        value = cv_rmse[kind, variant]
+        x = i + (j - 0.5) * width
+        ax.bar(x, value, width=width * 0.92, color=color,
+               label=label if i == 0 else None)
+        ax.text(x, value + 1.5, f"{value:.1f}".replace(".", ","), ha="center",
+                va="bottom", fontsize=12,
+                fontweight="bold" if (kind, variant) == chosen else "normal")
+ax.set_xticks([0, 1], list(formulas))
+ax.set(ylabel="RMSE w walidacji", ylim=(0, 90), xlim=(-0.6, 1.6))
+ax.legend(loc="upper right", frameon=False)
+ax.spines[["top", "right"]].set_visible(False)
+plt.tight_layout()
+plt.show()
+```
+
+Prognoza stała (średnia): RMSE $`{python} num(cv_rmse["stała", ""], 1)`$.
+
+. . .
+
+Wybrany model, **regresja Poissona z interakcją**, na
+$`{python} num(bikes_te["day"].nunique())`$ dniach testowych:
+RMSE $`{python} num(rmse_te, 1)`$.
+
+::: {.notes}
+Regresji log Y nie ma wśród kandydatów -- nie szacuje średniej.
+RMSE, bo jest określony także dla ujemnych prognoz modelu liniowego.
+Pytanie do sali: co daje więcej -- interakcja czy zmiana modelu?
+Interakcja: o 18 (liniowy) i 23 (Poisson); zmiana modelu: o 7 i 12.
+Wybrany model wygrywa w każdej z pięciu części (RMSE od 40,6 do 49,7).
+Na teście średni błąd bezwzględny 31 przy średniej 144. Ocena nieco
+optymistyczna: interakcję wymyślono, patrząc na wszystkie dane.
+:::
+
+## Czy rozkład Poissona opisuje rozrzut?
+
+```{python}
+# Przedziały predykcji 95%: kwantyle Poisson(mu^) wybranego modelu, dni testowe.
+lower_te = stats.poisson.ppf(0.025, mu_te)
+upper_te = stats.poisson.ppf(0.975, mu_te)
+inside_te = (y_te >= lower_te) & (y_te <= upper_te)
+# Trzy dni testowe: najmniejszy, środkowy i największy iloraz sumy dobowej
+# wypożyczeń i sumy prognoz.
+days_te = (pd.DataFrame({"day": bikes_te["day"].to_numpy(), "y": y_te, "mu": mu_te})
+           .groupby("day").sum())
+days_te["ratio"] = days_te["y"] / days_te["mu"]
+middle_day = (days_te["ratio"] - days_te["ratio"].median()).abs().idxmin()
+shown_days = [days_te["ratio"].idxmin(), middle_day, days_te["ratio"].idxmax()]
+# Dyspersja: średni kwadrat reszty Pearsona wybranego modelu, część ucząca (notatki).
+pearson_tr = (y_tr - chosen_model.fittedvalues) / np.sqrt(chosen_model.fittedvalues)
+phi_hat = np.sum(pearson_tr ** 2) / (len(y_tr) - len(chosen_model.params))
+```
+
+Pas: przedział predykcji $95\%$, kwantyle $0{,}025$ i $0{,}975$ rozkładu
+$\operatorname{Poisson}(\hat\mu)$.
+
+```{python}
+#| fig-alt: "Trzy panele, po jednym dniu testowym: 25 grudnia (suma dnia 0,25 prognozy), 18 września (1,01 prognozy) i 25 stycznia (1,56 prognozy). Na każdym panelu czerwona linia prognozy według godziny, wąski czerwony pas przedziałów predykcji 95% wokół niej i czarne punkty obserwowanych liczb wypożyczeń. 25 grudnia wszystkie punkty leżą pod pasem, 25 stycznia większość nad pasem, 18 września punkty leżą po obu stronach pasa, wiele poza nim."
+fig, axes = plt.subplots(1, 3, figsize=(10, 2.9))
+for ax, day in zip(axes, shown_days):
+    mask = (bikes_te["day"] == day).to_numpy()
+    hour = bikes_te["hr"][mask].astype(int)
+    ax.fill_between(hour, lower_te[mask], upper_te[mask], color=RED, alpha=0.3, lw=0)
+    ax.plot(hour, mu_te[mask], color=RED, lw=1)
+    ax.scatter(hour, y_te[mask], color="black", s=14, zorder=3)
+    date = pd.Timestamp(2011, 1, 1) + pd.Timedelta(days=int(day) - 1)
+    ratio = f"{days_te['ratio'][day]:.2f}".replace(".", ",")
+    ax.set_title(f"{date.day} {months_gen[date.month - 1]}\n"
+                 f"suma dnia: {ratio} prognozy", fontsize=11)
+    ax.set(xlabel="godzina", xticks=range(0, 24, 4))
+axes[0].set_ylabel("liczba wypożyczeń")
+plt.tight_layout()
+plt.show()
+```
+
+::::: {.fragment}
+::: {.wniosek}
+W przedziałach $`{python} pct(inside_te.mean(), 0)`$ obserwacji testowych
+zamiast $95\%$: rozrzut większy, niż zakłada Poisson (**nadmierna dyspersja**).
+:::
+
+Średnią model przewiduje dobrze, rozrzutu -- nie (rozkład ujemny
+dwumianowy: w książce).
+:::::
+
+::: {.notes}
+Zapytać: ile punktów leży w pasie? Po której stronie leżą punkty jednego
+dnia? 25 grudnia (Boże Narodzenie): wszystkie godziny pod pasem -- model
+nie zna świąt. Godziny jednego dnia nie są niezależne: o całym dniu
+decyduje nieobserwowany poziom ruchu. Wskaźnik dyspersji: średni kwadrat
+reszty Pearsona (y - mu)/sqrt(mu), część ucząca: 10,5 zamiast 1.
+RMSE i porównanie modeli to nie podważa; podważa przedziały, kwantyle
+i błędy standardowe współczynników z programu.
+:::
 
 <!-- SEKCJA VI: Uogólniony model liniowy -->
 
@@ -1049,4 +1425,68 @@ assert pois_jan.argmin() == ols_jan.argmin() == 4
 for _m, _p in [("Jan", pois_jan), ("July", pois_jul)]:
     assert rmse(jan_jul_means.loc[_m].to_numpy(), _p) \
         < rmse(jan_jul_means.loc[_m].to_numpy(), hour_profile(ols, _m))
+# Sekcja IV (notatki): llf = pełna log-wiarygodność z log y!; 5 - 5 log 5 = -3,05;
+# 7 iteracji IRLS; średnie przy opadach 87,6 / 87,6 / 69,1; godzina 8 w dni
+# wolne 79 w danych, 267 w modelu; strata y = 5 ma minimum w mu = 5.
+from scipy.special import gammaln
+_mu = pred_pois.to_numpy()
+assert np.isclose(pois.llf, -np.sum(_mu - y_tr * np.log(_mu)) - gammaln(y_tr + 1).sum())
+assert round(5 - 5 * np.log(5), 2) == -3.05
+assert np.isclose(mu_grid[np.argmin(mu_grid - loss_y * np.log(mu_grid))], loss_y, atol=0.05)
+assert pois.fit_history["iteration"] == 7
+assert np.abs(pois.model.exog.T @ (_mu - y_tr)).max() / len(y_tr) < 1e-8
+assert [round(v, 1) for v in fit_means_weather.loc["opady"]] == [87.6, 87.6, 69.1]
+assert [round(v) for v in profiles.loc[(0, 8), ["bikers", "no_int"]]] == [79, 267]
+# Sekcja V (notatki i fig-alt): profile -- o 13 model ok. 188 w oba rodzaje dni,
+# dane 282 i 147; 62 i 39 współczynników, 48 grup, linia z interakcją przez punkty.
+assert [round(v) for v in profiles.loc[(0, 13)]] == [282, 188, 282]
+assert [round(v) for v in profiles.loc[(1, 13)]] == [147, 188, 147]
+assert len(profiles) == 48 and len(pois_int.params) - len(pois.params) == 23
+assert np.allclose(profiles["bikers"], profiles["with_int"])
+assert (profiles["bikers"] - profiles["no_int"]).abs().idxmax() == (0, 8)
+assert profiles.to_numpy().max() < 420
+# Mnożnik dnia roboczego (fig-alt): 0: 0,4, minimum o 2 (0,17), maksimum o 7 (6,2),
+# 8: 4,3, 10-15 ok. 0,5, 17-18 ok. 1,5, wieczorem bliskie 1;
+# iloraz średnich o 8: 4,41; godzina 0: 0,39; opady 0,56 wobec 0,57; grudzień 2,19.
+assert round(wd_mult_int[0], 1) == 0.4 and wd_mult_int.loc[5:9].gt(1).all()
+assert wd_mult_int.idxmin() == 2 and round(wd_mult_int[2], 2) == 0.17
+assert wd_mult_int.idxmax() == 7 and round(wd_mult_int[7], 1) == 6.2
+assert round(wd_mult_int[8], 1) == 4.3 and round(wd_mult_int[23], 2) == 0.86
+assert wd_mult_int.loc[19:22].between(1, 1.35).all()
+assert round(wd_mult_int[13], 1) == 0.5 and wd_mult_int.loc[10:15].between(0.4, 0.7).all()
+assert wd_mult_int.loc[17:18].between(1.3, 1.7).all()
+assert wd_mult_int.min() > 0.125 and wd_mult_int.max() < 8
+assert round(wd_ratio_data[8], 2) == 4.41 and round(wd_mult_int[8], 2) == 4.31
+assert round(wd_mult_int[0], 2) == 0.39
+assert round(np.exp(pois_int.params["pogoda[T.opady]"]), 2) == 0.56 and round(mult_rain, 2) == 0.57
+assert round(np.exp(pois_int.params["mnth[T.Dec]"]), 2) == 2.19
+# CV: słupki 75,7 68,5 58,0 45,6; poprawy 18 i 23, 7 i 12; wybrany wygrywa
+# w każdej części, RMSE od 40,6 do 49,7; test: MAE 31, średnia 144.
+assert [round(cv_rmse[k], 1) for k in [("liniowy", "bez interakcji"),
+        ("Poissona", "bez interakcji"), ("liniowy", "z interakcją"),
+        ("Poissona", "z interakcją")]] == [75.7, 68.5, 58.0, 45.6]
+_cv = {k: cv_rmse[k] for k in cv_rmse.index}
+_b, _z = "bez interakcji", "z interakcją"
+assert [round(_cv["liniowy", _b] - _cv["liniowy", _z]),
+        round(_cv["Poissona", _b] - _cv["Poissona", _z])] == [18, 23]
+assert [round(_cv["liniowy", _b] - _cv["Poissona", _b]),
+        round(_cv["liniowy", _z] - _cv["Poissona", _z])] == [7, 12]
+assert all(k == chosen for k in cv_folds.idxmin())
+_f = cv_folds.loc[[chosen]].to_numpy().ravel()
+assert [round(_f.min(), 1), round(_f.max(), 1)] == [40.6, 49.7]
+assert round(np.mean(np.abs(y_te - mu_te))) == 31 and round(y_te.mean()) == 144
+assert np.allclose(mu_te, model_predictions(bikes_tr, bikes_te)[chosen])
+# Przedziały: trzy dni 25 grudnia, 18 września, 25 stycznia, ilorazy 0,25 1,01 1,56;
+# 25 grudnia wszystkie godziny pod pasem; phi = 10,5.
+_dates = [pd.Timestamp(2011, 1, 1) + pd.Timedelta(days=int(d) - 1) for d in shown_days]
+assert [(t.day, t.month) for t in _dates] == [(25, 12), (18, 9), (25, 1)]
+assert [round(days_te["ratio"][d], 2) for d in shown_days] == [0.25, 1.01, 1.56]
+_m = (bikes_te["day"] == shown_days[0]).to_numpy()
+assert (y_te[_m] < lower_te[_m]).all()
+assert round(phi_hat, 1) == 10.5
+# fig-alt profili: dni robocze ok. 350 o 8 i 390 o 17; 25 stycznia większość nad pasem.
+assert round(profiles.loc[(1, 8), "bikers"], -1) == 350
+assert round(profiles.loc[(1, 17), "bikers"], -1) == 390
+_m = (bikes_te["day"] == shown_days[2]).to_numpy()
+assert (y_te[_m] > upper_te[_m]).mean() > 0.5
 ```
