@@ -1,5 +1,5 @@
 ---
-title: "Ile ptaków przyleci do karmnika?"
+title: "Regresja Poissona"
 subtitle: "komputerowe"
 ---
 
