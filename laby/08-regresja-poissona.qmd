@@ -1,0 +1,91 @@
+---
+title: "Ile ptaków przyleci do karmnika?"
+subtitle: "komputerowe"
+---
+
+## Przed zajęciami
+
+Spróbuj odpowiedzieć na podane niżej pytania. Jeżeli sprawiają Ci
+trudność, przeczytaj fragmenty wskazane pod pytaniami.
+
+1. $Y$ ma rozkład Poissona ze średnią $\mu=4$. Ile wynoszą $\E Y$,
+   $\Var Y$ i $\Prob(Y=0)$?
+2. W modelu regresji Poissona $\log\mu(x)=0{,}5-0{,}2x$. Przez ile mnoży
+   się średnia, gdy $x$ rośnie o 1? A gdy rośnie o 5?
+3. Cechą modelu jest $\log_2 z$, a jej współczynnik wynosi $-0{,}3$. Co się
+   dzieje ze średnią, gdy $z$ rośnie dwukrotnie? A gdy czterokrotnie?
+4. Co oznacza parametr `alpha` w `PoissonRegressor`? Dlaczego piszemy
+   `PoissonRegressor(alpha=0)`?
+5. Ptaki przylatują do karmnika wyłącznie parami, a liczba par $N$ ma
+   rozkład Poissona ze średnią $\nu$. Ile wynoszą średnia i wariancja liczby
+   ptaków $Y=2N$? Czy $Y$ ma rozkład Poissona?
+
+::: {.callout-note collapse="true" title="Odpowiedzi"}
+1. $\E Y=\Var Y=4$, $\Prob(Y=0)=e^{-4}\approx0{,}018$.
+2. Przez $e^{-0{,}2}\approx0{,}82$, czyli średnia maleje o 18%, bez względu
+   na wartość $x$, od której zaczynamy. Wzrost o 5 mnoży średnią przez
+   $e^{-1}\approx0{,}37$.
+3. Podwojenie $z$ zwiększa $\log_2z$ o 1, więc średnia mnoży się przez
+   $e^{-0{,}3}\approx0{,}74$. Czterokrotny wzrost to dwa podwojenia:
+   $e^{-0{,}6}\approx0{,}55$.
+4. `alpha` to siła kary kwadratowej nałożonej na współczynniki (bez wyrazu
+   wolnego). Domyślne `alpha=1` oznacza regularyzację; `alpha=0` daje model
+   bez kary, jak `LogisticRegression(C=np.inf)` w laboratorium 7.
+5. $\E Y=2\nu$, $\Var Y=4\nu$, więc wariancja jest dwa razy większa od
+   średniej. $Y$ nie ma rozkładu Poissona: przyjmuje tylko wartości parzyste,
+   a w rozkładzie Poissona wariancja równa się średniej.
+:::
+
+Do pytania 1: początek sekcji
+[Rozkład Poissona i model regresji](https://rodakt.github.io/MAD_book/2-modele-liniowe/09-glm-poisson.html#sec-poisson-model).
+Do pytań 2 i 3: podsekcja „Interpretacja współczynników” w tej samej sekcji.
+Do pytania 4: opis parametru `alpha` w dokumentacji
+[`PoissonRegressor`](https://scikit-learn.org/stable/modules/generated/sklearn.linear_model.PoissonRegressor.html).
+Do pytania 5: akapit „Nadmierna dyspersja ma też inne źródła” w rozszerzeniu
+[Nadmierna dyspersja](https://rodakt.github.io/MAD_book/2-modele-liniowe/09-glm-poisson.html#sec-glm-dyspersja).
+
+## Przebieg zajęć
+
+Najpierw pracujemy na danych z modelu, którego prawdziwą średnią znamy.
+Potem generujemy dane o karmnikach z opisanego procesu: ptaki przylatują
+stadami, a liczba stad zależy od pogody, odległości od lasu i karmy.
+
+1. **Regresja Poissona z jedną cechą.** Rozkład Poissona dla trzech średnich,
+   dane z modelu $\log\mu(x)=\beta_0+\beta_1x$, dopasowanie
+   `PoissonRegressor` i porównanie z prostą regresji liniowej.
+2. **Ptaki przy karmnikach.** Schemat losowania stad i ptaków, przegląd
+   danych i model z temperaturą, śniegiem, odległością od lasu i rodzajem
+   karmy.
+3. **Co mówią współczynniki?** Mnożniki średniej dla każdej cechy, wyraz
+   wolny, różnica między mnożnikiem śniegu w modelu z samym śniegiem
+   i w pełnym modelu oraz porównanie oszacowań z prawdziwymi mnożnikami.
+4. **Czy rozkład Poissona opisuje rozrzut?** Oszacowanie dyspersji
+   $\widehat\phi$, pokrycie przedziałów z rozkładu Poissona i odsetek godzin
+   bez ptaków. Ten sam model dla liczby stad oraz rachunek średniej
+   i wariancji sumy losowej liczby stad.
+
+[Otwórz notebook w Colabie](https://colab.research.google.com/github/rodakt/MAD/blob/2026-27/laby/notebooki/08-regresja-poissona.ipynb){.btn .btn-primary target="_blank"}
+[Podgląd notebooka](notebooki/08-regresja-poissona.html){.btn .btn-outline-primary target="_blank"}
+[Pobierz notebook](https://rodakt.github.io/MAD/laby/notebooki/08-regresja-poissona.ipynb){.btn .btn-outline-primary download="08-regresja-poissona.ipynb"}
+
+Notebook otwarty z tego linku nie jest zapisany na Twoim Dysku: po ponownym
+kliknięciu linku zobaczysz wersję wyjściową. Na początku zajęć zapisz kopię
+(*Plik → Zapisz kopię na Dysku*) i pracuj na niej.
+
+## Python i dane
+
+Kod piszesz w pustych komórkach notebooka; pod zadaniami są zwinięte
+podpowiedzi. Potrzebne są `numpy`, `pandas`, `matplotlib`, `scipy`
+i `scikit-learn`, dostępne w Colabie bez instalacji.
+
+- Model bez kary: `PoissonRegressor(alpha=0)`. Współczynniki są
+  w `intercept_` i `coef_`, a `predict` zwraca prognozę średniej
+  $\widehat\mu(\mathbf x)$.
+- `rng.poisson(mu)` losuje z rozkładu Poissona; `mu` może być tablicą,
+  wtedy każda wartość ma własną średnią.
+- `scipy.stats.poisson.pmf(k, mu)` zwraca $\Prob(Y=k)$,
+  a `poisson.ppf(q, mu)` kwantyl rzędu `q`.
+
+Dane są syntetyczne: notebook generuje je funkcją `simulate_feeders`
+według schematu opisanego w części 2. Schemat i jego parametry ułożyliśmy
+na potrzeby zajęć.

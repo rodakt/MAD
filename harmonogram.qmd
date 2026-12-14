@@ -17,7 +17,7 @@ semestru. Daty i laboratoria zostaną uzupełnione.
 | 5 | | Regresja liniowa II: zmienne jakościowe, interakcje, diagnostyka | [Co mówi współczynnik i co pokazują reszty?](laby/05-regresja-liniowa-2.qmd) |
 | 6 | | Selekcja i regularyzacja | [Które z dziesięciu cech warto zachować?](laby/06-selekcja-regularyzacja.qmd) |
 | 7 | | Regresja logistyczna | [Kogo skierować na USG?](laby/07-regresja-logistyczna.qmd) |
-| 8 | | Uogólnione modele liniowe i regresja Poissona | |
+| 8 | | Uogólnione modele liniowe i regresja Poissona | [Ile ptaków przyleci do karmnika?](laby/08-regresja-poissona.qmd) |
 | 9 | | Paradygmat bayesowski | |
 | 10 | | Modele generatywne: LDA, QDA i naiwny Bayes | |
 | 11 | | Perceptron wielowarstwowy I: architektura i zdolność aproksymacyjna | |
