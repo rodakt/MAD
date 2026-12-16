@@ -766,7 +766,9 @@ $$
 
 ::: {.fragment .wniosek}
 $e^{\beta_{\text{pochm}}}$ to **mnożnik średniej**: ten sam dla każdej
-godziny, miesiąca, temperatury i rodzaju dnia.
+godziny, miesiąca, temperatury i rodzaju dnia. W *Bikeshare*:
+$e^{\widehat\beta_{\text{pochm}}}=e^{`{python} num(beta_cloudy, 3)`}\approx`{python} num(mult_cloudy, 3)`$,
+czyli średnia niższa o $`{python} pct(1 - mult_cloudy, 1)`$.
 :::
 
 ::: {.notes}
@@ -777,47 +779,10 @@ odniesienia) -- wynik ten sam. Krok kluczowy: e^a / e^b = e^(a - b),
 więc różnica funkcji liniowych zamienia się w iloraz średnich.
 Pytanie do sali: co by się stało, gdyby x i x' różniły się też
 godziną? (Mnożnik byłby iloczynem dwóch mnożników.)
-:::
-
-## Mnożnik średniej
-
-W *Bikeshare*: $\widehat\beta_{\text{pochm}}=`{python} num(beta_cloudy, 3)`$,
-$e^{\widehat\beta_{\text{pochm}}}=`{python} num(mult_cloudy, 3)`$ -- przy
-zachmurzeniu średnia to $`{python} pct(mult_cloudy, 1)`$ średniej przy
-pogodzie pogodnej (pozostałe cechy te same).
-
-::: {.fragment}
-```{python}
-#| output: asis
-base_means = np.array([2, 20, 200])
-cloudy_means = mult_cloudy * base_means
-cloudy_digits = [2, 1, 0]
-lines = ["| | | | |", "|---|--:|--:|--:|",
-         "| średnia, pogodnie | " + " | ".join(f"${num(v)}$" for v in base_means) + " |",
-         "| średnia, pochmurno | " + " | ".join(f"${num(v, d)}$" for v, d in
-                                               zip(cloudy_means, cloudy_digits)) + " |",
-         "| różnica (rowery) | " + " | ".join(f"${num(v, d)}$" for v, d in
-                                             zip(cloudy_means - base_means,
-                                                 cloudy_digits)) + " |",
-         '\n: {tbl-colwidths="[40,20,20,20]"}']
-print("\n".join(lines))
-```
-
-Ogólnie: $x_j$ większe o $\Delta$, reszta bez zmian -- średnia razy
-$e^{\beta_j\Delta}$.
-:::
-
-::: {.fragment .wniosek}
-Stały jest iloraz; różnica w rowerach rośnie ze średnią. W modelu
-liniowym: $`{python} num(ols.params["pogoda[T.pochmurno]"], 1)`$ roweru
-o każdej godzinie.
-:::
-
-::: {.notes}
-Tabelka: każda średnia razy ten sam mnożnik, więc zmiana w rowerach,
-mu(x) (e^beta - 1), jest proporcjonalna do średniej wyjściowej.
-W modelu liniowym poprawka -11,8 jest ta sama także tam, gdzie średnia
-wynosi 2. Porównanie z W7: tam stały był iloraz szans, a nie iloraz
+Kontrast z modelem liniowym: tam pochmurno to -11,8 roweru o każdej
+godzinie, także tam, gdzie średnia wynosi 2; tu stały jest iloraz,
+a różnica w rowerach, mu(x) (e^beta - 1), rośnie ze średnią.
+Porównanie z W7: tam stały był iloraz szans, a nie iloraz
 prawdopodobieństw; tu mnoży się sama średnia. Stały mnożnik to założenie
 modelu bez interakcji, nie własność danych. Porównanie godzin o różnej
 pogodzie, nie przyczynowy efekt pogody.
@@ -926,10 +891,11 @@ plt.show()
 ```
 
 Godzina 17: średnia $`{python} num(hr_mult_pois[17], 1)`$ razy większa niż
-o północy; $+10\,^\circ$C: razy $`{python} num(mult_temp10, 2)`$.
+o północy. Wzrost $x_j$ o $\Delta$: średnia razy $e^{\widehat\beta_j\Delta}$, np.
+$+10\,^\circ$C: razy $`{python} num(mult_temp10, 2)`$.
 
 ::: {.wniosek}
-Te same mnożniki o każdej godzinie i w każdym miesiącu (model bez interakcji).
+Bez interakcji: te same mnożniki o każdej godzinie i w każdym miesiącu.
 :::
 
 ::: {.notes}
