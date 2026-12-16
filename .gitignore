@@ -3,6 +3,8 @@
 /.quarto/
 *_files/
 **/*.quarto_ipynb
+**/*.quarto_ipynb_*
+.jupyter_cache/
 
 # UWAGA: katalog _freeze/ celowo NIE jest ignorowany (CI renderuje z cache).
 
