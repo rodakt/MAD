@@ -383,7 +383,7 @@ $$
 $$
 
 OLS to metoda największej wiarygodności przy
-$Y\mid\X=\x\sim\Nrozk(\beta_0+\beta_1x_1+\dots+\beta_px_p,\ \sigma^2)$:
+$Y\mid\X=\x\sim\Nrozk(\E[Y\mid\X=\x],\ \sigma^2)$:
 stała wariancja, dowolny znak.
 
 ```{python}
@@ -396,31 +396,35 @@ resid_sd_by_group = resid_ols.groupby(pred_groups, observed=True).std()
 ```
 
 ```{python}
-#| fig-alt: "Reszty modelu liniowego względem prognoz, część ucząca. Prognozy sięgają od około minus 135 do 440; około jednej dziesiątej punktów leży na szarym tle prognoz ujemnych, tuż nad przerywaną linią odpowiadającą zeru wypożyczeń. Chmura punktów rozszerza się wraz z prognozą: przy małych prognozach jest wąska, przy prognozach powyżej 300 reszty sięgają plus minus 250."
+#| fig-alt: "Reszty modelu liniowego względem wartości dopasowanych, część ucząca. Wartości dopasowane sięgają od około minus 135 do 440; około jednej dziesiątej punktów leży na szarym tle wartości ujemnych, tuż nad przerywaną linią odpowiadającą zeru wypożyczeń. Chmura punktów rozszerza się wraz z wartością dopasowaną: przy małych wartościach jest wąska, przy wartościach powyżej 300 reszty sięgają plus minus 250."
 span = np.array([pred_ols.min() - 15, pred_ols.max() + 15])
 fig, ax = plt.subplots(figsize=(8.5, 3.0))
 ax.axvspan(span[0], 0, color="0.9", lw=0)
 ax.scatter(pred_ols, resid_ols, s=6, alpha=0.3, color=BLUE, linewidths=0)
 ax.plot(span, -span, color="0.3", ls="--", lw=1)
 ax.axhline(0, color="black", lw=0.8)
-ax.text(span[0] + 8, resid_ols.max(), "prognoza ujemna", va="top", color="0.35")
+ax.text(span[0] + 8, resid_ols.max(), "wartość ujemna", va="top", color="0.35")
 ax.text(300, -255, "zero wypożyczeń", va="center", color="0.3")
 ax.set(xlim=span, ylim=(resid_ols.min() - 20, resid_ols.max() + 20),
-       xlabel=r"prognoza $\widehat y$", ylabel=r"reszta $e=y-\widehat y$")
+       xlabel=r"wartość dopasowana $\widehat y$", ylabel=r"reszta $e=y-\widehat y$")
 plt.tight_layout()
 plt.show()
 ```
 
 ::: {.fragment}
-Prognoz ujemnych: $`{python} pct(neg_ols.mean(), 1)`$. Rozrzut reszt
-rośnie razem z prognozą.
+**Wartość dopasowana** $\widehat y_i$: wynik modelu dla wiersza części uczącej.
+Ujemnych: $`{python} pct(neg_ols.mean(), 1)`$. Rozrzut reszt rośnie razem z $\widehat y_i$.
 :::
 
 ::: {.notes}
-Najpierw zapytać: jaki zakres mają prognozy? Jak szerokość chmury
-zmienia się wraz z prognozą? Linia przerywana: reszta −ŷ, czyli y = 0;
-poniżej niej punktów być nie może. Ujemne prognozy: 9 na 10 to
-godziny 0--6. Odchylenie standardowe reszt w grupach prognoz (poniżej 0,
+Słownik na cały wykład: wartość dopasowana -- dla wiersza, na którym model
+był uczony; prognoza -- dla nowych danych (walidacja, test) albo dla
+wybranego zestawu cech x.
+Najpierw zapytać: jaki zakres mają wartości dopasowane? Jak szerokość
+chmury zmienia się wraz z nimi? Linia przerywana: reszta −ŷ, czyli y = 0;
+poniżej niej punktów być nie może. Ujemne wartości dopasowane: 9 na 10 to
+godziny 0--6. Odchylenie standardowe reszt w grupach wartości
+dopasowanych (poniżej 0,
 0--100, 100--200, 200--300, powyżej 300): 27, 32, 65, 97, 127.
 Dane łamią założenia modelu normalnego: Y jest nieujemne i całkowite,
 a wariancja rośnie ze średnią -- jak w pudełkach na slajdzie „Rytm dnia”.
@@ -568,10 +572,10 @@ OLS dla $\log Y$ szacuje $\E[\log Y\mid\X=\x]$, a
 $e^{\E[\log Y\mid\X=\x]}\le\E[Y\mid\X=\x]$.
 
 ```{python}
-#| fig-alt: "Średnia liczba wypożyczeń według godziny, część ucząca: szare punkty to średnie obserwowane, zielone punkty połączone linią to średnie prognoz e do potęgi z daszkiem z regresji logarytmu. Zielona linia leży poniżej szarych punktów prawie o każdej godzinie: w nocy i w porannym szczycie wyraźnie, np. o 8 około 217 zamiast 267, w dzień i wieczorem o kilka do kilkunastu rowerów."
+#| fig-alt: "Średnia liczba wypożyczeń według godziny, część ucząca: szare punkty to średnie obserwowane, zielone punkty połączone linią to średnie wartości dopasowanych, e do potęgi z z daszkiem, z regresji logarytmu. Zielona linia leży poniżej szarych punktów prawie o każdej godzinie: w nocy i w porannym szczycie wyraźnie, np. o 8 około 217 zamiast 267, w dzień i wieczorem o kilka do kilkunastu rowerów."
 fig, ax = plt.subplots(figsize=(8.5, 2.6))
 ax.plot(log_by_hour.index, log_by_hour["pred"], "o-", color=GREEN, ms=4, lw=1.5,
-        label=r"średnia prognoz $e^{\widehat z}$")
+        label=r"średnia wartości dopasowanych $e^{\widehat z}$")
 ax.plot(log_by_hour.index, log_by_hour["y"], "o", color=GREY, ms=6,
         label="średnia obserwacji")
 ax.set(xlabel="godzina", ylabel="średnia w godzinie",
@@ -581,8 +585,8 @@ plt.tight_layout()
 plt.show()
 ```
 
-Średnia prognoz $e^{\widehat z}$ jest o $`{python} pct(log_gap, 0)`$
-niższa od średniej obserwacji. Ponadto $\log 0$ nie istnieje, a liczby
+Część ucząca: średnia wartości dopasowanych $e^{\widehat z_i}$ jest
+o $`{python} pct(log_gap, 0)`$ niższa od średniej obserwacji. Ponadto $\log 0$ nie istnieje, a liczby
 zdarzeń często mają zera.
 
 ::: {.notes}
@@ -930,7 +934,8 @@ plot_jan_jul([(ols, BLUE, "model liniowy"), (pois, RED, "regresja Poissona")],
              figsize=(10.5, 3.6))
 ```
 
-Krzywe Poissona: lipiec to styczeń razy $`{python} num(jan_jul_ratio_pois, 2)`$
+Krzywe: prognozy dla dnia roboczego, pogodnie, w średniej temperaturze
+miesiąca. Poisson: lipiec to styczeń razy $`{python} num(jan_jul_ratio_pois, 2)`$
 o każdej godzinie. Najniższa prognoza (styczeń, godz. $4$):
 $`{python} num(pois_jan.min(), 1)`$ (model liniowy:
 $`{python} num(ols_jan.min(), 1)`$).
@@ -1021,7 +1026,7 @@ assert np.allclose(fit_means_weather["obserwacje"], fit_means_weather["Poisson"]
 ```
 
 Jak w regresji logistycznej: $\X$ ma wiersze $(1,\x_i^\top)$,
-$\boldsymbol\mu$ to wektor prognoz $\mu_i$.
+$\boldsymbol\mu$ to wektor $\mu_i=\mu_{\bbeta}(\x_i)$ dla wierszy części uczącej.
 $$
 \nabla J(\bbeta)=\frac1n\X^\top(\boldsymbol\mu-\y),
 \qquad\text{w minimum}\quad \X^\top(\y-\boldsymbol\mu)=\mathbf 0 .
@@ -1040,7 +1045,7 @@ Kolumna kategorii, np. `opady`,
 daje tę samą zgodność sum w swojej kategorii.
 :::
 
-Regresja $\log Y$ tego nie spełnia: średnia jej prognoz jest
+Regresja $\log Y$ tego nie spełnia: średnia jej wartości dopasowanych jest
 o $`{python} pct(log_gap, 0)`$ za niska.
 
 ::: {.notes}
@@ -1092,7 +1097,8 @@ def profile_figure(layers):
     plt.show()
 ```
 
-Punkty: średnie z danych, linie: średnie prognoz Poissona (godzina $\times$ dzień).
+Część ucząca, grupy: godzina $\times$ rodzaj dnia. Punkty: średnie obserwacji $y_i$
+w grupie, linie: średnie wartości dopasowanych $\widehat\mu_i$ w tej samej grupie.
 
 ::: {.r-stack}
 ```{python}
@@ -1116,20 +1122,20 @@ profile_figure(3)
 :::
 
 ::: {.fragment fragment-index=1}
-Bez interakcji jeden mnożnik dnia roboczego,
-$`{python} num(mult_workday, 2)`$, o każdej godzinie: profil dni roboczych
-to profil dni wolnych razy stała.
+Bez interakcji: o każdej godzinie ten sam mnożnik dnia roboczego,
+$`{python} num(mult_workday, 2)`$.
 :::
 
 ::: {.fragment fragment-index=2}
-Z interakcją `hr * workingday` każda godzina ma własny mnożnik.
+Z interakcją `hr * workingday` każda godzina ma własny mnożnik. Średnie zgadzają
+się z konstrukcji (zgodność sum): nie świadczy to o jakości prognoz.
 :::
 
 ::: {.notes}
 Po pierwszym kroku zapytać: czym różnią się profile? Po drugim: gdzie
 model bez interakcji myli się najbardziej? Godzina 8 w dni wolne: 267
 wobec 79 w danych; o 13 model daje ok. 188 w oba rodzaje dni, dane 282
-i 147. Średnie prognoz nie są dokładnie w ilorazie 0,98, bo grupy różnią
+i 147. Średnie wartości dopasowanych nie są dokładnie w ilorazie 0,98, bo grupy różnią
 się miesiącem, temperaturą i pogodą.
 Interakcja dokłada 23 współczynniki (62 zamiast 39). Wskaźnik każdej
 z 48 grup da się złożyć z kolumn, więc zgodność sum z poprzedniej części
