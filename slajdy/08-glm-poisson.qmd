@@ -22,11 +22,10 @@ zostają w książce.
 ::: {.notes}
 Myśl przewodnia: jak modelować średnią E[Y | x], gdy Y to liczba zdarzeń.
 Plan 90 minut (slajdy w nawiasach): dane 12 (4), jak modelować średnią
-18 (5), model regresji Poissona 25 (7), dopasowanie 10 (2), interakcja
+18 (5), model regresji Poissona 25 (6), dopasowanie 10 (2), interakcja
 i ocena 15 (4), uogólniony model liniowy 10 (3). Jeśli zabraknie czasu:
-mnożnik dnia roboczego pokazać tylko na rysunku profili, „Mnożnik
-średniej” połączyć z „Jak czytać współczynnik?”; slajdu o rozrzucie nie
-pomijać -- korzystają z niego dwa ostatnie slajdy.
+mnożnik dnia roboczego pokazać tylko na rysunku profili; slajdu
+o rozrzucie nie pomijać -- korzystają z niego dwa ostatnie slajdy.
 :::
 
 ```{python}
@@ -1162,11 +1161,12 @@ Dzień roboczy względem wolnego o godzinie $h$: średnia razy
 $e^{\beta_{\text{rob}}+\beta_{\text{godz }h:\text{rob}}}$.
 
 ```{python}
-#| fig-alt: "Mnożnik dnia roboczego w regresji Poissona z interakcją dla każdej z 24 godzin, czerwone punkty połączone linią, logarytmiczna oś pionowa od około 0,125 do 8, ciągła pozioma linia na 1. Godzina 0: około 0,4; w nocy mnożniki spadają do około 0,17 o godzinie 2. Od 5 rano rosną ponad 1, najwyższy około 6,2 o 7, o 8 około 4,3; od 10 do 15 spadają do około 0,5; o 17 i 18 znów powyżej 1, około 1,5; wieczorem bliskie 1. Pozioma przerywana szara linia na 0,98, podpisana „bez interakcji”, to jeden mnożnik modelu bez interakcji."
+#| fig-alt: "Mnożnik dnia roboczego w regresji Poissona z interakcją dla każdej z 24 godzin, czerwone punkty połączone linią, logarytmiczna oś pionowa od około 0,125 do 8, ciągła pozioma linia na 1. Godzina 0: około 0,4; w nocy mnożniki spadają do około 0,17 o godzinie 2. Od 5 rano rosną ponad 1, najwyższy około 6,2 o 7, o 8 około 4,3; od 10 do 15 spadają do około 0,5; o 17 i 18 znów powyżej 1, około 1,5; wieczorem bliskie 1. Pozioma przerywana szara linia na 0,98, podpisana „bez interakcji: 0,98”, to jeden mnożnik modelu bez interakcji."
 fig, ax = plt.subplots(figsize=(8.5, 2.7))
 ax.axhline(1, color="0.3", lw=0.8)
 ax.axhline(mult_workday, color=GREY, ls="--", lw=1.5)
-ax.text(12.5, mult_workday * 1.1, "bez interakcji", color="0.35",
+ax.text(12.5, mult_workday * 1.1,
+        f"bez interakcji: {mult_workday:.2f}".replace(".", ","), color="0.35",
         ha="center", va="bottom", fontsize=11)
 ax.plot(wd_mult_int.index, wd_mult_int.to_numpy(), "o-", color=RED, ms=5, lw=1.5,
         label="z interakcją")
@@ -1181,8 +1181,10 @@ plt.tight_layout()
 plt.show()
 ```
 
-Godzina $7$: razy $`{python} num(wd_mult_int[7], 1)`$, godzina $13$: razy
-$`{python} num(wd_mult_int[13], 2)`$.
+Z interakcją: godzina $7$ razy $`{python} num(wd_mult_int[7], 1)`$, godzina $13$ razy
+$`{python} num(wd_mult_int[13], 2)`$. Bez interakcji: zawsze razy
+$`{python} num(mult_workday, 2)`$. To, że wyszło prawie $1$, jest przypadkiem:
+przeciwne różnice między godzinami akurat się znoszą.
 
 ::: {.wniosek}
 Rano w dni robocze kilka razy więcej wypożyczeń, w południe o połowę
@@ -1191,7 +1193,10 @@ mniej -- jeden mnożnik dla wszystkich godzin tego nie odda.
 
 ::: {.notes}
 Pytanie do sali: dlaczego bez interakcji mnożnik wyszedł prawie 1?
-(Uśrednia poranne szczyty dni roboczych z południem dni wolnych.)
+(Uśrednia poranne szczyty dni roboczych z południem dni wolnych; w sumie
+doby wychodzi prawie tyle samo. To zbieg okoliczności w tych danych, nie
+własność modelu, i nie znaczy, że rodzaj dnia jest bez znaczenia.)
+Ciągła linia na 1: brak różnicy między dniami; przerywana: wynik modelu.
 Mnożniki są bliskie ilorazom średnich z danych (o 8: 4,41 wobec 4,31), ale nie
 równe, bo grupy różnią się miesiącem, temperaturą i pogodą.
 Współczynnik `workingday` dotyczy teraz tylko godziny 0 (mnożnik 0,39).
