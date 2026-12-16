@@ -263,6 +263,7 @@ weather_means = bikes_tr.groupby("pogoda", observed=True)["bikers"].mean()
 # Stosunek najwyższej średniej miesięcznej do styczniowej; spadek przy opadach.
 month_ratio = month_means.max() / month_means["Jan"]
 rain_drop = 1 - weather_means["opady"] / weather_means["pogodnie"]
+rain_diff = weather_means["pogodnie"] - weather_means["opady"]
 ```
 
 ```{python}
@@ -284,8 +285,9 @@ wypożyczeń niż w czerwcu, przy opadach o $`{python} pct(rain_drop, 0)`$
 mniej niż przy pogodzie pogodnej.
 
 ::: {.wniosek}
-Zima i opady zabierają dużą część ruchu: naturalnie mówić o procentach,
-nie o rowerach.
+O 3 w nocy w dzień roboczy opady nie mogą zabrać
+$`{python} num(rain_diff)`$ rowerów, bo wypożyczeń jest kilka. Mogą zabrać pewien **procent** ruchu: wpływ cech
+wygodniej opisywać mnożnikiem niż stałą różnicą.
 :::
 
 ::: {.notes}
@@ -499,25 +501,29 @@ def plot_jan_jul(curves, figsize=FIGSIZE):
     high = np.concatenate(values).max() * 1.05
     ax.axhspan(low, 0, color="0.92", lw=0, zorder=0)
     ax.axhline(0, color="0.3", lw=0.8)
-    handles = [Line2D([], [], color=color, lw=2, label=label)
-               for _, color, label in curves]
-    handles += [Line2D([], [], color="0.2", ls=ls, marker="o", mfc=face,
-                       mec=GREY, label=label)
-                for ls, face, label in [("--", "white", "styczeń"),
-                                        ("-", GREY, "lipiec")]]
-    ax.legend(handles=handles, loc="upper left", frameon=False,
-              handlelength=2.6)
+    ax.text(23.2, low / 2, "prognozy ujemne", ha="right", va="center",
+            fontsize=11, color="0.3")
+    # Osobny wpis dla każdej krzywej i każdego rodzaju punktów.
+    handles = [Line2D([], [], color=color, lw=2, ls=ls, label=f"{label}, {month}")
+               for _, color, label in curves
+               for ls, month in [("-", "lipiec"), ("--", "styczeń")]]
+    handles += [Line2D([], [], ls="none", marker="o", ms=5, mfc=face, mec=GREY,
+                       mew=1.2, label=f"średnia z danych, {month}")
+                for face, month in [(GREY, "lipiec"), ("white", "styczeń")]]
+    ax.legend(handles=handles, loc="center left", bbox_to_anchor=(1.01, 0.5),
+              frameon=False, handlelength=2.6, fontsize=11)
     ax.set(xlabel="godzina", ylabel="wypożyczenia w godzinie",
            xticks=range(0, 24, 2), xlim=(-0.5, 23.5), ylim=(low, high))
     plt.tight_layout()
     plt.show()
 ```
 
-Dzień roboczy, pogodnie. Punkty: średnie z danych w dni robocze.
+Linie: prognozy dla dnia roboczego, pogodnie, w średniej temperaturze
+miesiąca. Punkty: średnie z danych w dni robocze.
 
 ```{python}
 #| fig-alt: "Liczba wypożyczeń według godziny w dniu roboczym, styczeń i lipiec. Dwie niebieskie krzywe modelu liniowego, przerywana dla stycznia i ciągła dla lipca, mają identyczny kształt z dwoma szczytami o 8 i 17 i są przesunięte w pionie o około 136 rowerów. Styczniowa krzywa w nocy, od 23 do 6, leży poniżej zera, na szarym tle, do około minus 80. Punkty średnich z danych: w styczniu w nocy kilka rowerów, w szczytach około 170 i 150; w lipcu w nocy kilka do kilkudziesięciu, w szczytach około 425 i 470. Lipcowe punkty są wyżej mniej więcej kilkukrotnie, a nie o stałą liczbę rowerów; lipcowa krzywa modelu nie sięga lipcowych szczytów."
-plot_jan_jul([(ols, BLUE, "model liniowy")], figsize=(8.5, 3.0))
+plot_jan_jul([(ols, BLUE, "model liniowy")], figsize=(10.5, 3.0))
 ```
 
 ::: {.fragment}
@@ -955,7 +961,7 @@ temp_jan, temp_jul = (bikes_tr.loc[bikes_tr["mnth"] == m, "temp"].mean()
 ```{python}
 #| fig-alt: "Liczba wypożyczeń według godziny w dniu roboczym, styczeń i lipiec, jak na wcześniejszym slajdzie, z dodanymi czerwonymi krzywymi regresji Poissona. Niebieskie krzywe modelu liniowego są przesunięte o stałą i styczniowa schodzi w nocy poniżej zera. Czerwone krzywe mają ten sam kształt, ale lipcowa jest wszędzie około 3,5 raza wyższa od styczniowej: w nocy różnią się o kilka rowerów, w szczytach o setki. Czerwona krzywa styczniowa w nocy schodzi do około 2 i nie przecina zera; obie czerwone krzywe leżą bliżej punktów średnich z danych niż niebieskie, zwłaszcza w lipcowych szczytach i w styczniowej nocy."
 plot_jan_jul([(ols, BLUE, "model liniowy"), (pois, RED, "regresja Poissona")],
-             figsize=(8.5, 3.6))
+             figsize=(10.5, 3.6))
 ```
 
 Krzywe Poissona: lipiec to styczeń razy $`{python} num(jan_jul_ratio_pois, 2)`$
