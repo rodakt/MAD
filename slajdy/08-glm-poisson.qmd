@@ -1298,12 +1298,12 @@ pearson_tr = (y_tr - chosen_model.fittedvalues) / np.sqrt(chosen_model.fittedval
 phi_hat = np.sum(pearson_tr ** 2) / (len(y_tr) - len(chosen_model.params))
 ```
 
-Pas: przedział predykcji $95\%$, kwantyle $0{,}025$ i $0{,}975$ rozkładu
-$\operatorname{Poisson}(\widehat\mu)$.
+Pas: przedział predykcji $95\%$ z rozkładu $\operatorname{Poisson}(\widehat\mu)$.
+Dni testowe o najmniejszym, środkowym i największym ilorazie wypożyczeń i prognoz.
 
 ```{python}
-#| fig-alt: "Trzy panele, po jednym dniu testowym: 25 grudnia (suma dnia 0,25 prognozy), 18 września (1,01 prognozy) i 25 stycznia (1,56 prognozy). Na każdym panelu czerwona linia prognozy według godziny, wąski czerwony pas przedziałów predykcji 95% wokół niej i czarne punkty obserwowanych liczb wypożyczeń. 25 grudnia wszystkie punkty leżą pod pasem, 25 stycznia większość nad pasem, 18 września punkty leżą po obu stronach pasa, wiele poza nim."
-fig, axes = plt.subplots(1, 3, figsize=(10, 2.9))
+#| fig-alt: "Trzy panele, po jednym dniu testowym: 25 grudnia (wypożyczenia: 25% prognozy), 18 września (101% prognozy) i 25 stycznia (156% prognozy). Na każdym panelu czerwona linia prognozy według godziny, wąski czerwony pas przedziałów predykcji 95% wokół niej i czarne punkty obserwowanych liczb wypożyczeń. 25 grudnia wszystkie punkty leżą pod pasem, 25 stycznia większość nad pasem, 18 września punkty leżą po obu stronach pasa, wiele poza nim."
+fig, axes = plt.subplots(1, 3, figsize=(10, 2.7))
 for ax, day in zip(axes, shown_days):
     mask = (bikes_te["day"] == day).to_numpy()
     hour = bikes_te["hr"][mask].astype(int)
@@ -1311,9 +1311,9 @@ for ax, day in zip(axes, shown_days):
     ax.plot(hour, mu_te[mask], color=RED, lw=1)
     ax.scatter(hour, y_te[mask], color="black", s=14, zorder=3)
     date = pd.Timestamp(2011, 1, 1) + pd.Timedelta(days=int(day) - 1)
-    ratio = f"{days_te['ratio'][day]:.2f}".replace(".", ",")
+    percent = f"{100 * days_te['ratio'][day]:.0f}%"
     ax.set_title(f"{date.day} {months_gen[date.month - 1]}\n"
-                 f"suma dnia: {ratio} prognozy", fontsize=11)
+                 f"wypożyczenia: {percent} prognozy", fontsize=11)
     ax.set(xlabel="godzina", xticks=range(0, 24, 4))
 axes[0].set_ylabel("liczba wypożyczeń")
 plt.tight_layout()
@@ -1322,19 +1322,24 @@ plt.show()
 
 ::::: {.fragment}
 ::: {.wniosek}
-W przedziałach $`{python} pct(inside_te.mean(), 0)`$ obserwacji testowych
-zamiast $95\%$: rozrzut większy, niż zakłada Poisson (**nadmierna dyspersja**).
+W pasie $`{python} pct(inside_te.mean(), 0)`$ obserwacji testowych zamiast $95\%$:
+pas jest **za wąski**.
 :::
 
-Średnią model przewiduje dobrze, rozrzutu -- nie (rozkład ujemny
-dwumianowy: w książce).
+Możliwe przyczyny: rozrzut większy niż w rozkładzie Poissona (**nadmierna
+dyspersja**), także przez brak cech, np. świąt, albo źle dopasowana średnia.
 :::::
 
 ::: {.notes}
+Pas: od kwantyla 0,025 do 0,975 rozkładu Poisson(mu^). „25% prognozy”: suma
+wypożyczeń dnia podzielona przez sumę prognoz.
 Zapytać: ile punktów leży w pasie? Po której stronie leżą punkty jednego
 dnia? 25 grudnia (Boże Narodzenie): wszystkie godziny pod pasem -- model
 nie zna świąt. Godziny jednego dnia nie są niezależne: o całym dniu
-decyduje nieobserwowany poziom ruchu. Wskaźnik dyspersji: średni kwadrat
+decyduje nieobserwowany poziom ruchu. Samo pokrycie 54% nie rozróżnia
+przyczyn. Brakująca cecha (święto) przy cechach, które model zna, wygląda
+jak dodatkowy rozrzut. Na nadmierną dyspersję odpowiada rozkład ujemny
+dwumianowy (w książce); źle dopasowanej średniej nie naprawi. Wskaźnik dyspersji: średni kwadrat
 reszty Pearsona (y - mu)/sqrt(mu), część ucząca: 10,5 zamiast 1.
 RMSE i porównanie modeli to nie podważa; podważa przedziały, kwantyle
 i błędy standardowe współczynników z programu.
@@ -1393,43 +1398,37 @@ co OLS, Binomial -- regresję logistyczną; domyślne funkcje łączące to te
 z tabeli. Regresja log Y nie jest GLM z g = log: tam log Y, tu log E[Y | x].
 :::
 
-## Co wyznacza funkcja łącząca, a co rozkład?
+## Dwa osobne wybory
 
-:::: {.columns}
-::: {.column .karta width="50%"}
-**Funkcja łącząca $g$ → średnia**
+Regresja Poissona to dwie decyzje, które można zmieniać niezależnie:
 
-- kształt: $\mu=g^{-1}(s)$; przy $\log$ cechy **mnożą** średnią
-- zakres: $e^{s}>0$, $\sigma(s)\in(0,1)$
-- odczyt $e^{\beta_j}$: mnożnik średniej (log), mnożnik szansy (logit)
-:::
+| wybór | pytanie | w regresji Poissona | co z tego wynika |
+|---|---|---|---|
+| **funkcja łącząca** | jak średnia zależy od cech? | $\log\mu=s_{\bbeta}(\x)$ | prognozy dodatnie, $e^{\beta_j}$ to mnożnik średniej |
+| **rozkład** | jak $Y$ rozrzuca się wokół średniej? | $\operatorname{Poisson}(\mu)$, wariancja $\mu$ | strata, szerokość przedziałów predykcji |
 
-::: {.column .karta width="50%"}
-**Rozkład → strata i rozrzut**
-
-- strata: jak liczą się błędy
-- założony rozrzut: dla Poissona $\Var(Y\mid\x)=\E[Y\mid\x]$
-- przedziały predykcji
-:::
-::::
+: {tbl-colwidths="[18,25,25,32]"}
 
 . . .
 
-::: {.wniosek}
-Za wąskie przedziały w *Bikeshare* to wina rozkładu, nie funkcji
-łączącej: prognozy średniej i mnożniki zostają.
+W *Bikeshare* przedziały są za wąskie. Można zmienić sam rozkład na taki
+z większą wariancją, a logarytm zostawić.
+
+::: {.fragment .wniosek}
+Po zmianie rozkładu $e^{\beta_j}$ nadal czytamy jako mnożnik średniej.
 :::
 
 ::: {.notes}
 Najpierw zapytać: które wnioski o Bikeshare zależały od rozkładu Poissona,
 a które tylko od logarytmu? Mnożnik e^beta wyprowadziliśmy z samej
 równości log mu = s -- każdy model z logarytmiczną funkcją łączącą ma ten
-sam odczyt (np. rozkład gamma dla kosztów lub czasów). Rozkład wybiera się
-osobno: dla liczby zdarzeń z nadmierną dyspersją rozkład ujemny
-dwumianowy z tą samą funkcją łączącą log (w książce). Przypomnieć:
-w przedziałach 95% leżało 54% obserwacji testowych. Błędy standardowe
-współczynników z programu też pochodzą z rozkładu -- przy wskaźniku
-dyspersji 10,5 są za małe.
+sam odczyt (np. rozkład gamma dla kosztów lub czasów).
+Rozkład z większą wariancją dla liczby zdarzeń: ujemny dwumianowy
+(w książce). Zmienia się strata, więc oszacowania beta będą trochę inne;
+nie zmienia się sposób ich czytania. Źle dopasowanej średniej zmiana
+rozkładu nie naprawi. Przypomnieć: w przedziałach 95% leżało 54%
+obserwacji testowych. Błędy standardowe współczynników z programu też
+pochodzą z rozkładu -- przy wskaźniku dyspersji 10,5 są za małe.
 :::
 
 ## Wracamy do pytań
