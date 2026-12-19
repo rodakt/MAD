@@ -61,9 +61,13 @@ najmniejszych kwadratów.
 
 Do oddania jest jeden notatnik Jupyter (`nazwisko_indeks.ipynb`, może być
 z Colab). Wyprowadzenie modelu i straty, z kolejnymi krokami, zapisz
-w komórkach tekstowych ze wzorami w LaTeX-u. Notatnik ma się wykonywać
-od początku do końca bez błędów („Restart & Run All”), ustalać ziarno
-losowania i korzystać co najwyżej z bibliotek numpy, scipy, matplotlib,
-pandas i statsmodels -- nie trzeba używać wszystkich. Usuń komórki
-robocze. Oddaj go z wynikami. Na rozmowie omawiamy oddany notatnik:
-każdą komórkę trzeba umieć wyjaśnić.
+w komórkach tekstowych ze wzorami w LaTeX-u. Notatnik powinien się
+wykonywać od początku do końca bez błędów („Restart & Run All”), ustalać
+ziarno losowania i korzystać co najwyżej z bibliotek numpy, scipy,
+matplotlib, pandas i scikit-learn -- nie trzeba używać wszystkich. Usuń
+komórki robocze. Oddaj go z wynikami.
+
+Podczas rozmowy omawiamy oddany notatnik. Kod nie powinien korzystać
+z wyszukanych rozwiązań bibliotecznych -- lepsza jest bezpośrednia
+implementacja oparta na podstawowych narzędziach. Ważniejsze jest
+zrozumienie idei niż kod gotowy do zastosowań produkcyjnych.
