@@ -40,9 +40,12 @@ $$
 3. Dopasuj swój model, minimalizując stratę funkcją `minimize`
    z modułu `scipy.optimize` (przykład użycia niżej). Czy odzyskujesz
    współczynniki, z których generowałeś dane?
-4. Dopasuj do tych samych danych regresję Poissona. Porównaj oba modele:
-   średnią liczbę podejść i szansę zdania za pierwszym razem dla kilku
-   wartości cech. Który model byś wybrał, gdyby dane były prawdziwe?
+4. Liczba podejść jest liczbą zdarzeń, więc nasuwa się regresja
+   Poissona. Czy własny model jest wobec tego potrzebny? Dopasuj
+   regresję Poissona do tych samych danych. Wybierz kilka wartości cech
+   i dla każdej podaj w tabeli prawdziwą średnią liczbę podejść
+   i prawdziwe prawdopodobieństwo zdania za pierwszym razem oraz ich
+   oszacowania z obu modeli.
 
 ## Przykład: funkcja `minimize`
 
