@@ -1,0 +1,4 @@
+# Podgląd notebooków: renderujemy bez wykonywania kodu (CI nie ma Pythona);
+# wyniki są zapisane w samych notebookach.
+execute:
+  enabled: false

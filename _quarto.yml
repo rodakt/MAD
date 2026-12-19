@@ -10,10 +10,14 @@ project:
     - laby/*.qmd
     # Podgląd notebooków laboratoriów (bez wykonywania, laby/notebooki/_metadata.yml).
     - laby/notebooki/*.ipynb
-  # Te same notebooki do pobrania z kart laboratoriów.
+    - projekty/*.qmd
+    # Przykładowe notebooki projektów: podgląd z zapisanymi wynikami.
+    - projekty/*.ipynb
+  # Te same notebooki do pobrania z kart laboratoriów i stron projektów.
   resources:
     - laby/notebooki/*.ipynb
     - laby/dane/*.csv
+    - projekty/*.ipynb
 
 lang: pl
 
@@ -31,6 +35,8 @@ website:
         text: Slajdy
       - href: laby/index.qmd
         text: Laboratoria
+      - href: projekty/index.qmd
+        text: Projekty
     right:
       - href: https://rodakt.github.io/MAD_book/
         text: Książka

@@ -1,0 +1,66 @@
+---
+title: "Ile razy do egzaminu?"
+subtitle: "uogólniony model liniowy"
+---
+
+<!-- TODO: termin i sposób oddania -->
+
+Rozważmy następującą sytuację. Kursanci przygotowują się do egzaminu
+praktycznego na prawo jazdy i wiedzą, że mogą go nie zdać.
+Prawdopodobieństwo zdania zależy jednak od wielu cech kursanta, na
+przykład od liczby wykupionych dodatkowych godzin jazd. Kto nie zda,
+podchodzi ponownie, więc naturalnym wynikiem jest liczba podejść aż do
+pierwszego zdania, a pytaniem -- jak jej wartość oczekiwana zależy od
+cech kursanta. Celem projektu jest zbudowanie modelu, który opisuje tę
+sytuację.
+
+Przyjmijmy najprostszy opis: każde podejście danego kursanta kończy się
+zdaniem z tym samym prawdopodobieństwem $p$, niezależnie od poprzednich.
+Liczba podejść do pierwszego zdania ma wtedy rozkład geometryczny
+$\operatorname{Geom}(p)$:
+$$
+\Prob(Z=k)=(1-p)^{k-1}p,\qquad k=1,2,\dots
+$$
+Niech $\x$ oznacza wektor cech kursanta, a $Y$ liczbę jego podejść.
+Wtedy
+$$
+Y\mid\X=\x\ \sim\ \operatorname{Geom}(p(\x)).
+$$
+
+## Zadanie
+
+1. Zbuduj model regresji dla $Y$ tak, jak w rozdziale 9 zbudowano
+   regresję logistyczną i Poissona: dopisz do
+   [tabeli](https://rodakt.github.io/MAD_book/2-modele-liniowe/09-glm-poisson.html#tbl-glm-trzy-modele)
+   kolumnę dla rozkładu geometrycznego. Co w Twoim modelu oznacza wzrost
+   cechy $x_j$ o 1?
+2. Wygeneruj sztuczne dane z modelu z punktu 1: wybierz liczbę cech i ich
+   rozkład, współczynniki oraz liczbę obserwacji, a następnie wylosuj
+   cechy i liczby podejść.
+3. Dopasuj swój model, minimalizując stratę funkcją `minimize`
+   z modułu `scipy.optimize` (przykład użycia niżej). Czy odzyskujesz
+   współczynniki, z których generowałeś dane?
+4. Dopasuj do tych samych danych regresję Poissona. Porównaj oba modele:
+   średnią liczbę podejść i szansę zdania za pierwszym razem dla kilku
+   wartości cech. Który model byś wybrał, gdyby dane były prawdziwe?
+
+## Przykład: funkcja `minimize`
+
+Notebook pokazuje `minimize` na regresji liniowej: strata zapisana jako
+funkcja współczynników, wywołanie, odczyt wyniku i porównanie z metodą
+najmniejszych kwadratów.
+
+[Otwórz notebook w Colabie](https://colab.research.google.com/github/rodakt/MAD/blob/2026-27/projekty/minimize-przyklad.ipynb){.btn .btn-primary target="_blank"}
+[Podgląd notebooka](minimize-przyklad.html){.btn .btn-outline-primary target="_blank"}
+[Pobierz notebook](https://rodakt.github.io/MAD/projekty/minimize-przyklad.ipynb){.btn .btn-outline-primary download="minimize-przyklad.ipynb"}
+
+## Do oddania
+
+Do oddania jest jeden notatnik Jupyter (`nazwisko_indeks.ipynb`, może być
+z Colab). Wyprowadzenie modelu i straty, z kolejnymi krokami, zapisz
+w komórkach tekstowych ze wzorami w LaTeX-u. Notatnik ma się wykonywać
+od początku do końca bez błędów („Restart & Run All”), ustalać ziarno
+losowania i korzystać co najwyżej z bibliotek numpy, scipy, matplotlib,
+pandas i statsmodels -- nie trzeba używać wszystkich. Usuń komórki
+robocze. Oddaj go z wynikami. Na rozmowie omawiamy oddany notatnik:
+każdą komórkę trzeba umieć wyjaśnić.

@@ -1,0 +1,16 @@
+---
+title: "Projekty"
+listing:
+  contents:
+    - "*.qmd"
+    - "!index.qmd"
+  type: table
+  sort: filename
+  fields: [title, subtitle]
+  field-display-names:
+    title: Temat
+    subtitle: Zakres
+---
+
+Projekt przygotowujesz samodzielnie w domu, a następnie bronisz go ustnie.
+Na stronie projektu jest jego treść i opis materiału do oddania.

@@ -28,4 +28,4 @@ Kurs składa się z dwóch części, zaliczanych oddzielnie.
 
 - **Wykład** -- test pisemny w formie papierowej.
 - **Projekt** -- przygotowywany samodzielnie w domu, a następnie broniony
-  ustnie.
+  ustnie. Treść projektu jest na stronie [Projekty](projekty/index.qmd).
