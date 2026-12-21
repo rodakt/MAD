@@ -18,6 +18,7 @@ project:
     - laby/notebooki/*.ipynb
     - laby/dane/*.csv
     - projekty/*.ipynb
+    - projekty/dane/*.csv
 
 lang: pl
 

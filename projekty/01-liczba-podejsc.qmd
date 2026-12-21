@@ -40,12 +40,24 @@ $$
 3. Dopasuj swój model, minimalizując stratę funkcją `minimize`
    z modułu `scipy.optimize` (przykład użycia niżej). Czy odzyskujesz
    współczynniki, z których generowałeś dane?
-4. Liczba podejść jest liczbą zdarzeń, więc nasuwa się regresja
-   Poissona. Czy własny model jest wobec tego potrzebny? Dopasuj
-   regresję Poissona do tych samych danych. Wybierz kilka wartości cech
-   i dla każdej podaj w tabeli prawdziwą średnią liczbę podejść
-   i prawdziwe prawdopodobieństwo zdania za pierwszym razem oraz ich
-   oszacowania z obu modeli.
+4. Liczba podejść jest liczbą zdarzeń, więc nasuwa się też inny model:
+   liczba oblanych podejść $Y-1$ ma rozkład Poissona ze średnią
+   $e^{s_{\bbeta}(\x)}$, gdzie $s_{\bbeta}(\x)=\beta_0+\beta_1x_1+\beta_2x_2$.
+   Przygotowaliśmy dziesięć par zbiorów danych o kursantach z cechami
+   $x_1$, $x_2$. W każdej parze jeden zbiór wygenerowano z modelu
+   geometrycznego, a drugi z modelu Poissona dla $Y-1$, każdy z własnymi
+   współczynnikami. Weź parę o numerze równym ostatniej cyfrze Twojego
+   numeru indeksu plus jeden i rozstrzygnij, który zbiór pochodzi
+   z którego modelu. Uzasadnij odpowiedź.
+
+   Pliki `para-01-A.csv`, `para-01-B.csv`, ..., `para-10-B.csv` można
+   wczytać bezpośrednio ze strony kursu, np. dla pary 3:
+
+   ```python
+   base_url = "https://rodakt.github.io/MAD/projekty/dane/"
+   data_A = pd.read_csv(base_url + "para-03-A.csv")
+   data_B = pd.read_csv(base_url + "para-03-B.csv")
+   ```
 
 ## Przykład: funkcja `minimize`
 
