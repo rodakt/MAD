@@ -15,16 +15,16 @@ cech kursanta. Celem projektu jest zbudowanie modelu, który opisuje tę
 sytuację.
 
 Przyjmijmy najprostszy opis: każde podejście danego kursanta kończy się
-zdaniem z tym samym prawdopodobieństwem $p$, niezależnie od poprzednich.
+zdaniem z tym samym prawdopodobieństwem $q$, niezależnie od poprzednich.
 Liczba podejść do pierwszego zdania ma wtedy rozkład geometryczny
-$\operatorname{Geom}(p)$:
+$\operatorname{Geom}(q)$:
 $$
-\Prob(Z=k)=(1-p)^{k-1}p,\qquad k=1,2,\dots
+\Prob(Z=k)=(1-q)^{k-1}q,\qquad k=1,2,\dots
 $$
 Niech $\x$ oznacza wektor cech kursanta, a $Y$ liczbę jego podejść.
 Wtedy
 $$
-Y\mid\X=\x\ \sim\ \operatorname{Geom}(p(\x)).
+Y\mid\X=\x\ \sim\ \operatorname{Geom}(q(\x)).
 $$
 
 ## Zadanie
