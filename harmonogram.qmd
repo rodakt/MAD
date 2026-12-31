@@ -18,7 +18,7 @@ semestru. Daty i laboratoria zostaną uzupełnione.
 | 6 | | Selekcja i regularyzacja | [Które z dziesięciu cech warto zachować?](laby/06-selekcja-regularyzacja.qmd) |
 | 7 | | Regresja logistyczna | [Kogo skierować na USG?](laby/07-regresja-logistyczna.qmd) |
 | 8 | | Uogólnione modele liniowe i regresja Poissona | [Regresja Poissona](laby/08-regresja-poissona.qmd) |
-| 9 | | Paradygmat bayesowski | |
+| 9 | | Paradygmat bayesowski | [Od wzoru Bayesa do rozkładu a posteriori](laby/09-rozklad-a-posteriori.qmd) |
 | 10 | | Modele generatywne: LDA, QDA i naiwny Bayes | |
 | 11 | | Perceptron wielowarstwowy I: architektura i zdolność aproksymacyjna | |
 | 12 | | Perceptron wielowarstwowy II: propagacja wsteczna i optymalizacja | |

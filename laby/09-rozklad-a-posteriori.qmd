@@ -1,0 +1,96 @@
+---
+title: "Od wzoru Bayesa do rozkładu a posteriori"
+subtitle: "komputerowe"
+---
+
+## Przed zajęciami
+
+Spróbuj odpowiedzieć na podane niżej pytania. Jeżeli sprawiają Ci
+trudność, przeczytaj fragmenty wskazane pod pytaniami.
+
+1. Test wykrywa wadę elementu z prawdopodobieństwem 0,9, a dla elementu bez
+   wady daje fałszywy alarm z prawdopodobieństwem 0,1. Wadliwych jest 20%
+   elementów. Jakie jest prawdopodobieństwo wady po alarmie?
+2. Odwiedzający stronę sklepu kupują niezależnie od siebie, każdy
+   z prawdopodobieństwem 0,05. Jakie jest prawdopodobieństwo dokładnie
+   trzech zakupów na 40 odwiedzin?
+3. W pytaniu 2 zamiast 0,05 weźmy kolejno różne prawdopodobieństwa zakupu
+   $\theta$ i dla każdego obliczmy prawdopodobieństwo trzech zakupów na 40
+   odwiedzin. Czy otrzymane liczby muszą sumować się do 1?
+4. Zmienna przyjmuje wartości 1, 2, 3, 4 z prawdopodobieństwami
+   `p = np.array([0.1, 0.4, 0.3, 0.2])`. Co zwraca `np.cumsum(p)`? Jak
+   odczytać z tego kwantyl rzędu 0,75?
+
+::: {.callout-note collapse="true" title="Odpowiedzi"}
+1. $\frac{0{,}2\cdot0{,}9}{0{,}2\cdot0{,}9+0{,}8\cdot0{,}1}
+   =\frac{0{,}18}{0{,}26}\approx0{,}69$.
+2. $\binom{40}{3}\cdot0{,}05^3\cdot0{,}95^{37}\approx0{,}185$; w Pythonie
+   `binom.pmf(3, 40, 0.05)`.
+3. Nie. Do 1 sumują się prawdopodobieństwa wszystkich możliwych liczb zakupów
+   przy jednym $\theta$. Tutaj wynik jest ustalony, a zmienia się $\theta$:
+   są to wartości wiarygodności $L(\theta)$.
+4. `[0.1, 0.5, 0.8, 1.0]`, czyli prawdopodobieństwa, że zmienna nie
+   przekracza 1, 2, 3 i 4. Kwantyl rzędu 0,75 to pierwsza wartość, dla której
+   suma sięga 0,75, czyli 3. Jej indeks zwraca
+   `np.searchsorted(np.cumsum(p), 0.75)`.
+:::
+
+Do pytania 1: wzór Bayesa w ramce „Przypomnienie: rozkład łączny, brzegowy
+i warunkowy” w sekcji
+[Probabilistyczny opis danych](https://rodakt.github.io/MAD_book/1-fundamenty/01-czym-jest-model.html#sec-zaleznosc-i-szum)
+oraz pytanie 4 z [laboratorium 2](02-knn.qmd).
+Do pytania 2: [`scipy.stats.binom`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.binom.html).
+Do pytania 3: początek sekcji
+[Dopasowanie metodą największej wiarygodności](https://rodakt.github.io/MAD_book/2-modele-liniowe/08-regresja-logistyczna.html#sec-logistyczna-wiarygodnosc)
+i ramka „Przypomnienie: metoda największej wiarygodności”.
+Do pytania 4: [`np.cumsum`](https://numpy.org/doc/stable/reference/generated/numpy.cumsum.html)
+i [`np.searchsorted`](https://numpy.org/doc/stable/reference/generated/numpy.searchsorted.html)
+(przykłady na dole stron).
+
+## Przebieg zajęć
+
+Sklep internetowy testuje nową wersję strony. Nieznane jest prawdopodobieństwo
+$\theta$, że odwiedzający coś na niej kupi. To, co wiemy o $\theta$ przed
+obejrzeniem danych z nowej strony, zapisujemy jako rozkład prawdopodobieństwa
+(rozkład a priori), a dane zmieniają go zgodnie ze wzorem Bayesa w rozkład
+a posteriori. Rachunek jest
+cały czas ten sam: mnożymy przez wiarygodność i dzielimy przez sumę.
+
+1. **Trzy możliwe wartości.** Tabela dla trzech wartości $\theta$, dane
+   z dwóch dni włączane po kolei i razem oraz przypadek, w którym prawdziwej
+   wartości nie ma na liście.
+2. **Siatka wartości.** Ten sam rachunek dla gęstej siatki wartości $\theta$
+   między 0 i 1 i dla dwóch rozkładów a priori. Kiedy wybór rozkładu a priori
+   ma znaczenie?
+3. **Co odczytać z rozkładu?** Średnia, najbardziej prawdopodobna wartość
+   i przedział 95%. Co wiadomo o $\theta$, gdy na 40 odwiedzin nie było
+   żadnego zakupu?
+4. **Test A/B.** Prawdopodobieństwo, że nowa wersja jest lepsza od
+   dotychczasowej, rozkład różnicy i decyzja o wdrożeniu.
+5. **Dla szybszych: czy 95% to 95%?** Symulacja, która sprawdza, jak często
+   przedział 95% zawiera prawdziwe $\theta$.
+
+[Otwórz notebook w Colabie](https://colab.research.google.com/github/rodakt/MAD/blob/2026-27/laby/notebooki/09-rozklad-a-posteriori.ipynb){.btn .btn-primary target="_blank"}
+[Podgląd notebooka](notebooki/09-rozklad-a-posteriori.html){.btn .btn-outline-primary target="_blank"}
+[Pobierz notebook](https://rodakt.github.io/MAD/laby/notebooki/09-rozklad-a-posteriori.ipynb){.btn .btn-outline-primary download="09-rozklad-a-posteriori.ipynb"}
+
+Notebook otwarty z tego linku nie jest zapisany na Twoim Dysku: po ponownym
+kliknięciu linku zobaczysz wersję wyjściową. Na początku zajęć zapisz kopię
+(*Plik → Zapisz kopię na Dysku*) i pracuj na niej.
+
+## Python i dane
+
+Kod piszesz w pustych komórkach notebooka; pod zadaniami są zwinięte
+podpowiedzi. Potrzebne są `numpy`, `pandas`, `matplotlib` i `scipy`, dostępne
+w Colabie bez instalacji.
+
+- `scipy.stats.binom.pmf(k, n, theta)` zwraca prawdopodobieństwo $k$ zakupów
+  na $n$ odwiedzin; `theta` może być tablicą, wtedy wynikiem jest tablica
+  wartości wiarygodności.
+- `np.cumsum(p)` i `np.searchsorted(cdf, q)` pozwalają odczytać kwantyl
+  rozkładu na siatce.
+- `rng.choice(theta, size, p=p)` losuje wartości z tablicy `theta`
+  z prawdopodobieństwami `p`.
+
+Dane są wymyślone na potrzeby zajęć: to liczby zakupów i odwiedzin podane
+w zadaniach.
